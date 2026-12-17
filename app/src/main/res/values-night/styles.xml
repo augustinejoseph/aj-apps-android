@@ -1,0 +1,4 @@
+<resources>
+    <style name="Theme.AJ" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">false</item><item name="android:windowBackground">#20241F</item></style>
+    <style name="Theme.AJ.Starting" parent="Theme.SplashScreen"><item name="android:windowDisablePreview">true</item><item name="windowSplashScreenBackground">#20241F</item><item name="postSplashScreenTheme">@style/Theme.AJ</item></style>
+</resources>
