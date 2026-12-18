@@ -17,8 +17,8 @@ class AppearanceTest {
         assertEquals(Appearance.System, Appearance.restore("future"))
         Appearance.entries.forEach { assertEquals(it, Appearance.restore(it.name)) }
     }
-    @Test fun navigationScopeIsFourAppsWithFourDestinations() {
-        assertEquals(4, Module.entries.size)
-        Module.entries.forEach { assertEquals(4, it.destinations.size); assertEquals("More", it.destinations.last()) }
+    @Test fun onlyJournalIsAvailableUntilOtherBackendsAreIntegrated() {
+        assertEquals(4, AppModule.entries.size)
+        assertEquals(listOf(AppModule.Journal), AppModule.entries.filter { it.available })
     }
 }

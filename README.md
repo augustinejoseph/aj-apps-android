@@ -1,19 +1,23 @@
 # AJ Apps Android
 
-Native Compose design preview for Journal, Notes, Health and Library. **Sample content only; no account, recording, or backend connection.**
+Native Compose app for Journal, Notes, Health and Library. **Journal opens directly with real account data, recording and entry workflows. Notes, Health and Library are unavailable until their integrations are built.** No transcription or dependent AI is included in native Journal, as requested.
 
-Read [agent-artifacts/README.md](agent-artifacts/README.md) for scope, audit evidence, validation and next milestones.
+Read [agent-artifacts/README.md](agent-artifacts/README.md) for progress and [Journal setup](agent-artifacts/journal-setup.md) for server/device acceptance steps. Journal defaults to `https://journal.ajoseph.dev`; its new server migration and endpoints must be deployed before sign-in/sync works. No production deployment or migration was performed here.
 
-Open this directory in Android Studio, choose **JDK 17** as the Gradle JDK, sync, and run the debug app. API 26+; compile SDK 36.
+Open in Android Studio with **JDK 17**, sync, then run debug. API 26+, compile/target 36. Version 0.5.0 (code 3) preserves existing appearance preferences and local Journal data.
 
 ```sh
 export JAVA_HOME="<path-to-jdk-17>"
-./gradlew assembleDebug testDebugUnitTest lintDebug
+./gradlew assembleDebug testDebugUnitTest lintDebug assembleDebugAndroidTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug app is **AJ Apps Dev** (`com.aj.apps.dev`); release is **AJ Apps** (`com.aj.apps`). Development and release can coexist. Configure the SDK using Android Studio or an untracked `local.properties` file.
+The debug app is **AJ Apps Dev** (`com.aj.apps.dev`); unsigned release is **AJ Apps** (`com.aj.apps`). Development and release can coexist. No release signing keys were generated.
 
-Use **Apps** to switch modules. Each retains its destination and preview draft. Use the **+** action to type a disposable preview draft. The temporary debug appearance chips apply to all modules and persist between launches. Eight light/dark Compose previews are in `AJApp.kt`. The permanent appearance control is deferred.
+Launch opens Journal. When signed out, **Sign in with Google** starts the existing Journal backend’s secure browser flow, with a disabled loading button while starting/returning. The verified callback returns to the same activity; a single-use code fallback is under **Having trouble signing in?**. No separate Android Google account database is introduced.
 
-No production websites were changed. The existing emulator is retained. No signing keys or AI models are included.
+After sign-in, **Write**, **Add photos**, **Take photo**, **Record**, editing, search/tags, Calendar, Queue/retry, media playback and offline downloads use real account data. Startup, sync, actions and photo decoding have loading states; empty/error states offer relevant actions. No sample entries, metrics, demo drafts or preview screens remain. **Keep draft** retains work locally. Remote media downloads are explicit.
+
+Deletion queues permanent server deletion but keeps a local Trash copy. **Restore as new entry** creates new identities and requires media to be on this device. Sign-out offers sync first, retention or explicit local discard and revokes the device connection online. Signing back into the same server/account reveals retained local work; another account cannot read its records, files or queue.
+
+System/Light/Dark appearance and Journal sign-out live in **Your AJ apps**. Notes, Health and Library display unavailable states without fake content. Their backends/databases are unchanged; Journal’s device authorization tables belong only to the existing Journal .edatabase. Future app integrations must use each backend’s own authorization contract.

@@ -1,6 +1,6 @@
 # Architecture and contracts
 
-## Current preview
+## Milestone 2 preview baseline (historical)
 Single Gradle app, Kotlin, Compose Material 3, ViewModel/SavedStateHandle navigation and draft state, coroutines/Flow, Preferences DataStore for appearance. No network permission, credentials or real backend records. Room, app-private media and WorkManager are the selected functional storage/work design, introduced when actual records exist.
 
 Pinned toolchain: AGP 8.11.1, Gradle 8.13, Kotlin/Compose compiler 2.1.20, JDK 17, Compose BOM 2025.04.01, compile/target 36, minimum 26, Build Tools 36.0.0. Existing SDK platforms 35/36, emulator API 37 and cached JDK17/Gradle8.13 avoid another SDK/JDK. Compatibility reference: https://developer.android.com/build/releases/agp-8-11-0-release-notes ; BOM/compiler guidance: https://developer.android.com/develop/ui/compose/bom . These are stable pinned versions, not a claim of latest versions.
@@ -28,3 +28,18 @@ Room partition keys include authorized account + module + entity ID. Transaction
 Use a visible user action and RECORD_AUDIO permission; microphone foreground service + required notification/type/permissions, app-private incrementally finalized audio segments and Room manifest. On restart, reconcile only finalized segments and surface partial recovery; never destroy earlier chunks after a failure. Test locked screen, module switch, call/audio-focus interruption, notification stop, process death, denied permission and full storage. Distinguish normal process termination from force-stop.
 
 Benchmark a native Whisper candidate (e.g. whisper.cpp, engine not selected) on Samsung with consented Malayalam, English and mixed-language clips at 1/5/20 minutes, quiet/noisy speech and interruptions. Record model hash/size, download integrity, cold/warm load, wall time/real-time factor, peak RAM, battery/thermal behavior and manually scored word error rate. Compare transcript quality to existing browser Whisper Small. First prove decode/segment concatenation and recovery. No model download, native engine commitment or offline transcription claim before this gate passes. Samsung model/OS and measurements remain unknown.
+
+## Milestone 3/4 implementation — 2026-12-17
+
+Journal is a functional native activity launched from the sample shell. Two Room databases separate the recording proof manifest from Journal records/outbox. Proof segments are fixed 16kHz mono PCM16 WAV files, finalized/fsynced before manifest insertion, with SHA256 checks. Startup reconciliation adopts valid finalized orphan files, excludes unfinished buffers and surfaces interruptions. The visible microphone foreground service requests permission/focus, holds a renewable bounded wake lock, handles microphone silencing/focus loss, and never automatically restarts recording. Signed-in completed/partial recordings attach to Journal using stable IDs; failures retain original proof files.
+
+Native entry records and pending mutations commit in one transaction; newer local edits survive older upload acknowledgments. Records/outbox/files use a hash of server origin + authorized account. Android Keystore encrypts device credentials and pending PKCE state. A single sync mutex coordinates workers, credential rotation and sign-out. WorkManager network constraints/backoff recover uploads using existing stable chunk identities; authentication/validation failures block without deleting work. Media download is explicit and stored privately; signed URLs never receive the device bearer credential.
+
+Server additions preserve browser handlers and add bearer-only native adapters, owner checks, single-use PKCE codes, hashed/revocable/rotating device credentials, shared rate buckets, bounded request bodies, paged snapshots with tombstones, and conditional native content updates. A database trigger versions content changes from both clients. Full paged snapshots repeat each sync instead of a timestamp cursor; changes behind a current page appear on the next sync. Conflict copies and restore use new identities. This is deliberately a full snapshot protocol rather than an incremental feed.
+
+The original transcription benchmark gate is superseded by the user's explicit exclusion of all native transcription and dependent AI. No models, engine bindings or native AI calls were added. Device recording and real auth/media/sync acceptance remain pending; see journal-setup.md.
+
+
+## Production Journal UI — 2026-12-17
+
+Approved scope: finish Journal; mark Notes, Health and Library unavailable. Version 0.5.0 opens the functional Journal activity directly, removes sample content and Compose previews, and uses real startup/account/sync/photo loading and empty/error states. Google sign-in uses the existing secure browser flow with progress and a verified callback to the launcher. Appearance/sign-out live in Your AJ apps. Existing local databases/files are retained. Only Journal needs the already-authored native authorization migration; no other app backend or database is changed. Backend deployment and live/hardware acceptance remain separate pending gates.
