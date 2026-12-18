@@ -23,6 +23,40 @@ class JournalPersistenceTest {
         } finally { file.delete() }
     }
 
+    @Test fun selectedPhotoPreviewRespectsAllExifOrientations() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = java.io.File(context.cacheDir, "journal-camera").apply { mkdirs() }
+        val file = java.io.File.createTempFile("orientation-test-", ".jpg", directory)
+        try {
+            val original = android.graphics.Bitmap.createBitmap(40, 20, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(original)
+            val paint = android.graphics.Paint()
+            listOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE, android.graphics.Color.YELLOW).forEachIndexed { index, color ->
+                paint.color = color
+                val left = (index % 2) * 20f
+                val top = (index / 2) * 10f
+                canvas.drawRect(left, top, left + 20f, top + 10f, paint)
+            }
+            file.outputStream().use { original.compress(android.graphics.Bitmap.CompressFormat.JPEG, 100, it) }
+            original.recycle()
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.journal.files", file)
+            val expectedCorners = listOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.YELLOW, android.graphics.Color.BLUE,
+                android.graphics.Color.RED, android.graphics.Color.BLUE, android.graphics.Color.YELLOW, android.graphics.Color.GREEN)
+            (1..8).forEach { orientation ->
+                android.media.ExifInterface(file.path).apply { setAttribute(android.media.ExifInterface.TAG_ORIENTATION, orientation.toString()); saveAttributes() }
+                val decoded = checkNotNull(com.aj.apps.journal.loadSelectedJournalPhoto(context.contentResolver, uri))
+                assertEquals(if (orientation >= 5) 20 else 40, decoded.width)
+                assertEquals(if (orientation >= 5) 40 else 20, decoded.height)
+                val actual = decoded.getPixel(3, 3)
+                val expected = expectedCorners[orientation - 1]
+                assertTrue(kotlin.math.abs(android.graphics.Color.red(actual) - android.graphics.Color.red(expected)) < 40)
+                assertTrue(kotlin.math.abs(android.graphics.Color.green(actual) - android.graphics.Color.green(expected)) < 40)
+                assertTrue(kotlin.math.abs(android.graphics.Color.blue(actual) - android.graphics.Color.blue(expected)) < 40)
+                decoded.recycle()
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun accountPartitionsAndPendingChangesSurviveDatabaseReopen() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "journal-test-${UUID.randomUUID()}.db"

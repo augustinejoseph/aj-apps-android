@@ -1,4 +1,4 @@
-package com.aj.apps
+package com.aj.apps.shared
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.aj.apps.shared.Appearance
+import com.aj.apps.AppModule
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,19 +77,3 @@ private fun moduleIcon(module: AppModule): ImageVector = when (module) {
     AppModule.Library -> Icons.Outlined.LocalLibrary
 }
 
-@Composable
-fun GoogleSignIn(loading: Boolean, onSignIn: () -> Unit, onHelp: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text("Your journal, with you.", style = MaterialTheme.typography.headlineMedium)
-        Text("Sign in to access your entries, photos and recordings.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(enabled = !loading, onClick = onSignIn, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            if (loading) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                Spacer(Modifier.width(12.dp))
-            }
-            Text(if (loading) "Signing in…" else "Sign in with Google")
-        }
-        Text("Continue securely with Google in your browser.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(enabled = !loading, onClick = onHelp) { Text("Having trouble signing in?") }
-    }
-}

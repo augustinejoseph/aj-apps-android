@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.aj.apps.LoadingState
+import com.aj.apps.shared.LoadingState
 import com.aj.apps.shared.*
 import kotlinx.coroutines.flow.catch
 

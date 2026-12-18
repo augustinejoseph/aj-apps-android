@@ -72,3 +72,35 @@ Still unverified: physical microphone/locked-screen capture, calls/focus/privacy
 - Replacement installation of 0.5.0/code3 succeeded on the S24, preserving app data. All five instrumentation checks passed across two runs: Room account isolation/reopen/conditional acknowledgement and camera EXIF decoding (2 tests), then signed-out Google UI, unavailable apps/appearance/recreation, and sign-in progress/duplicate prevention (3 tests). The UI rerun was performed after the user unlocked the phone and returned `OK (3 tests)`. Tests restore the previous appearance and do not sign in, record or upload user content.
 - Final physical-phone cold launch returned Status: ok, TotalTime 557ms / WaitTime 583ms (single observation). Visually confirmed actual signed-out Journal screen with Google button and no sample content; left Journal open.
 - Live Google authorization/callback, server media uploads/sync, recording/recovery under interruptions, accessibility and release signing remain unvalidated. Backend migration/endpoints/asset association still require normal production deployment.
+
+## Journal home refinement — 2026-12-18
+
+- Built final source with installed Homebrew JDK 17 and cached dependencies: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `assembleDebugAndroidTest` passed. Nine JVM tests passed; lint reports 0 errors and 18 warnings. `git diff --check` passed.
+- Updated AJ Apps Dev on the USB-connected Samsung S24 using `adb install -r`; existing account and local data retained. No credential files, auth codes, tokens or logcat output were read/logged.
+- Focused physical-device instrumentation returned `OK (4 tests)`: NavigationTest (Sync/Apps actions, selected Photos and all four destination callbacks), AppUiTest (module switching/recreation/appearance, with signed-out checks guarded to preserve an existing account), SignInLoadingTest. Repeated against the final installed APK after photo-layout polish.
+- Visually checked the signed-in home: Sync beside Apps, two-column photo cards, floating Journal/Photos/Queue/More navigation and separate circular create button. Confirmed compact square download placeholders and New Journal entry choices on the final installation. Private screenshots were used only temporarily, not added to artifacts.
+- No entries were created/deleted, no media downloaded for acceptance, no sign-out or credential changes performed. Live upload/download, microphone/recovery, and broader backend acceptance were not rerun for this UI change. Calendar retains its existing date-filter behavior.
+
+## Follow-up gallery/editor refinement — 2026-12-18
+
+- Final JDK 17 offline build: assembleDebug, testDebugUnitTest, lintDebug and assembleDebugAndroidTest passed. Nine JVM tests passed; lint has 0 errors and 22 warnings (including optional KTX/style/storage guidance). Diff whitespace check passed.
+- Updated AJ Apps Dev on the connected S24 with `install -r`, retaining the existing account/data. No credentials, tokens, authorization codes or logcat collected. Temporary private screen captures are excluded from artifacts.
+- Focused phone suite covers icon-only navigation/search, hidden Queue, gallery flattening (all photos, excluding audio/deleted entries), composer empty-save protection, photo preview add/remove with text preservation, app switching/recreation/appearance, sign-in loading, database partitions/pending mutations, and camera EXIF decoding. The runner reports eight tests; the signed-out account test is assumption-guarded and skips when an existing signed-in account is present.
+- Visually verified real automatic photo rendering in Journal details and the text-free three-column gallery, slim floating controls/separate +, and search immediately left of Sync. Full-screen viewer and aligned menu/editor actions use real data/components, with no sample homes.
+- No deliberate entry creation/deletion/sign-out or live upload test was performed. Existing recording/recovery and end-to-end upload gates remain. Date changes are supported for not-yet-uploaded entries; remote dates are read-only under the existing server PATCH contract.
+- Final read-only signed-in acceptance test also passed separately (`OK (1 test)`): opens a real gallery photo in the full-screen viewer, closes it, opens More → Queue, opens + → Add photos, verifies Save is disabled with no selection, closes the empty composer without creating a draft, and returns to Photos. The eight-test focused suite had already passed against the final app APK. Test APK compilation and lint passed again after adding this acceptance test.
+
+## Preview, cards, header and viewer refinement — 2026-12-18
+
+- Debug build, nine JVM tests, lint and Android-test compilation passed. Lint: 0 errors, 23 advisory warnings. `git diff --check` passed. Installed the debug update on the S24 with `install -r`; no credential/logcat collection or data clearing.
+- Phone checks passed for all eight EXIF orientations in selected-photo URI previews, including mirrored cases: decoded dimensions and corner colors are asserted. Cached media and previews now share the orientation transform.
+- Shared search open/type/close test passed, including toolbar replacement and restoration. Signed-in gallery flow passed with image taps hiding/showing viewer overlays and with Calendar absent from More. Existing gallery/composer/account partition/EXIF/loading checks passed; signed-out checks remain assumption-guarded to preserve the account.
+- Calendar selection passed separately after correcting the test locator to Material's full-date day text: picked 20 December 2026 and received `2026-12-20`, with no editable text field exposed. Earlier failures were test-locator mismatches, not date-picker failures; the calendar test was rerun alone after correction.
+- Journal cards now use the supplied reference structure: text on the left, rounded thumbnail stack/count badge on the right. Routine state labels are icons with accessible descriptions. Picker-style dates were visually checked in the photo editor. Temporary screen captures were removed and are not stored in artifacts.
+- No upload, recording/recovery, deletion or sign-out acceptance was performed for this presentation change. No private entries were deliberately saved as part of these checks.
+
+## Milestone handoff review and browser copy — 2026-12-18
+
+The handoff and implementation plan now mark the requested Journal UI refinement DONE, using the build/device evidence above. Milestones 3 (recording/recovery) and 4 (full live Journal integration) remain open only at their listed unverified gates. Real signed-in reads and automatic photo downloads are now recorded instead of the earlier blanket live-access-pending statement; no production deployment/revision audit is inferred.
+
+Sibling Journal now includes a browser fallback Copy code control. Its focused native/copy tests (22), typecheck and lint passed. Success, denied/missing clipboard handling, exact CSP hashes and privacy headers are covered with synthetic codes. This web change still requires backend deployment; Android was not rebuilt because only handoff documents changed here.

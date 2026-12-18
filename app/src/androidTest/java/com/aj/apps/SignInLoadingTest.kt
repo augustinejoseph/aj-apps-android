@@ -1,5 +1,7 @@
 package com.aj.apps
 
+import com.aj.apps.journal.GoogleSignIn
+
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.aj.apps.shared.*

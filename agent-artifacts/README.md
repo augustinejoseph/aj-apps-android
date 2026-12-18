@@ -1,20 +1,32 @@
 # AJ Apps Android — resume here
 
-Milestones 1 and 2 are done. **Milestone 3 recording/recovery and milestone 4 functional Journal source are implemented; S24 installation/launch are verified and the user reports the app working; recording/recovery and live server acceptance remain pending.** Do not equate source/build completion with a hardware proof.
+## Milestone status — reviewed 2026-12-18
 
-- [x] Milestone 1 — Documentation and audit
-- [x] Milestone 2 — Shared native design preview
-- [ ] Milestone 3 — Recording implementation built; physical-device gate pending
-- [ ] Milestone 4 — Native Journal + server adapters built; deployment/live integration gate pending
+- [x] Milestone 1 — Documentation and source audit.
+- [x] Milestone 2 — Shared native UI, theme/appearance and installation baseline.
+- [ ] Milestone 3 — Recording/recovery source is built; physical recording/interruption/recovery and performance acceptance remain open.
+- [ ] Milestone 4 — Journal implementation and UI are complete; remaining live upload/offline/conflict/deletion and recovery acceptance keeps this milestone open.
 
-User scope update on 2026-12-17: implement milestones 3 and 4, allow changes to sibling `aj-journal`, target Samsung S24 (user reports Android 17 / One UI 9.0; subsequently connected over USB and installed successfully), default server `https://journal.ajoseph.dev`. Skip native transcription entirely, including dependent AI writing/translation. No model or engine was added. Production websites, migrations and data were not deployed or changed.
+**The requested Journal home/gallery/editor refinement is DONE**, including installation on the connected Samsung S24 and the applicable UI/EXIF/date/search/viewer checks. This completes that UI work, not the outstanding gates for milestones 3 and 4. Notes, Health and Library are intentionally unavailable; their integration milestones have not started.
 
-Read [Journal setup](journal-setup.md), [validation](validation.md), [requirements](requirements.md), [implementation plan](implementation-plan.md), [design system](design-system.md), [architecture](architecture.md), [feature inventory](feature-inventory.md), and [decisions](decisions.md). Backend contracts/migration are in `../../aj-journal/agent-artifacts/native-android.md`.
+## Current implementation
 
-Current UI: version 0.5.0/code3 opens real Journal directly. Signed-out users see **Sign in with Google** with a loading state; authorization uses the existing Journal browser Google flow and verified callback. Account/startup/sync/photo loading, actionable empty/error states and real local drafts replace the sample shell. Appearance and sign-out are in **Your AJ apps**. Notes, Health and Library are explicitly unavailable, as requested; their backends and databases are unchanged.
+AJ Apps Dev 0.5.0/code3 opens Journal, with existing account/local data retained across replacement installs. Shared components and appearance live in `shared/`; Journal persistence, credentials, network, capture and presentation live in `journal/`. No WebView, native transcription or dependent AI was added. Sign-in uses the existing Journal browser Google flow.
 
-No production migration or server deployment was performed. Journal’s device/session tables are confined to its existing database. The remaining gates are real backend authentication/media/sync acceptance and S24 recording/recovery checks. See validation for current build/device results.
+Completed UI: Sync beside Apps; animated full-header search with Close; slim icon-only Journal/Photos/More bar with separate +; Queue/Trash/account in More and Calendar hidden; automatic account-private photo caching; text-free gallery; swipeable full-screen viewer with tap-to-toggle immersive details; right-side stacked Journal thumbnails/counts; status icons; shared write/photo editor with previews, add/remove, text, local drafts and calendar date pickers. Selected and cached images share EXIF orientation handling, including mirrored images.
 
-Version 0.5.0/code3 is installed on the S24 with existing data retained. Debug/release builds, nine JVM tests and lint (0 errors) pass; all five UI/local-persistence instrumentation checks have passed on the S24. Signed-out Journal was visually verified. These checks do not close the live backend or microphone/recovery gates.
+## Verified evidence
 
-UI implementation must follow [design-system loading requirements](design-system.md) and the linked Journal loading guidance: loaders, placeholders/skeletons/shimmers when appropriate, real empty/error states, accessibility and reduced motion. Browser Google/authorization/return loading is implemented in the Journal backend; deploy that source separately from Android.
+- Debug build, nine JVM tests, lint (zero errors) and instrumentation compilation passed. The current UI update has 23 lint advisory warnings.
+- S24 replacement installation and real signed-in entry/photo access were observed. Automatic photo rendering and gallery navigation work; account details and credentials are not stored in artifacts or logs.
+- Phone checks cover icon navigation, shared search replacement/close, gallery flattening, composer preview add/remove/text retention, empty-save protection, picker-only dates, all eight EXIF orientations, viewer detail toggling, Calendar hidden from More, module switching/appearance/recreation and local database partition/pending mutation persistence. Signed-out tests are guarded to avoid altering an existing signed-in account.
+
+## Remaining acceptance gates
+
+Milestone 3: microphone permission denial; locked/background recording; call/audio-focus/privacy interruption; notification stop; process-death/segment recovery; low storage; Samsung performance/battery/thermal evidence.
+
+Milestone 4: end-to-end creation/upload/retry for text/photos/audio; offline edits and restart/reconnect; real cross-device conflicts; deletion/restore; sign-out retention/discard and account isolation; background WorkManager and expired credential/rotation acceptance. Test doubles and database checks do not close these live gates. Signed-in reads/photo downloads are now evidenced; the full write/recovery contract is not.
+
+No production deployment or migration was performed by this agent. Signed-in data access on the device establishes a working backend for the tested reads, but the deployed revision/migration state was not audited. The latest browser **Copy code** change requires separate backend deployment; an Android reinstall cannot publish it.
+
+Read [validation](validation.md), [implementation plan](implementation-plan.md), [Journal setup](journal-setup.md), [design system](design-system.md), [architecture](architecture.md), [feature inventory](feature-inventory.md), [requirements](requirements.md), and [decisions](decisions.md). Server authorization/contracts are in [Journal native Android](../../aj-journal/agent-artifacts/native-android.md). Follow the linked loading/feedback guidance for future UI work.

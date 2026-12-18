@@ -11,7 +11,8 @@ private val Light = lightColorScheme(
     background = Color(0xFFFAF8F3), onBackground = Color(0xFF283329),
     surface = Color(0xFFFFFEF9), onSurface = Color(0xFF283329),
     surfaceVariant = Color(0xFFE8EDDF), onSurfaceVariant = Color(0xFF626B5F),
-    outline = Color(0xFF737D6D), error = Color(0xFFAA302B)
+    surfaceContainerLow = Color(0xFFFFFEF9), surfaceContainer = Color(0xFFE8EDDF), surfaceContainerHigh = Color(0xFFE8EDDF),
+    outlineVariant = Color(0xFFD5D9CC), outline = Color(0xFF737D6D), error = Color(0xFFAA302B)
 )
 private val Dark = darkColorScheme(
     primary = Color(0xFFBBCEA6), onPrimary = Color(0xFF24351E),
@@ -19,7 +20,8 @@ private val Dark = darkColorScheme(
     background = Color(0xFF20241F), onBackground = Color(0xFFEEF0E9),
     surface = Color(0xFF2A3029), onSurface = Color(0xFFEEF0E9),
     surfaceVariant = Color(0xFF364532), onSurfaceVariant = Color(0xFFB4BCAE),
-    outline = Color(0xFF929D89), error = Color(0xFFFFB4AB)
+    surfaceContainerLow = Color(0xFF2A3029), surfaceContainer = Color(0xFF30392C), surfaceContainerHigh = Color(0xFF364532),
+    outlineVariant = Color(0xFF4D5748), outline = Color(0xFF929D89), error = Color(0xFFFFB4AB)
 )
 @Immutable
 data class StatusColors(val saved: Color, val waiting: Color, val active: Color, val failed: Color, val chart: Color)

@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.room.Room
 import androidx.work.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -78,7 +81,7 @@ class JournalStore private constructor(private val context: Context) {
     fun newEntry(kind: String = "text") = JSONObject().put("id", UUID.randomUUID().toString()).put("kind", kind)
         .put("createdAt", Instant.now().toString()).put("title", "").put("body", "").put("tags", JSONArray())
         .put("nativeVersion", 0).put("remote", false).put("media", JSONArray())
-    fun importPhotos(uris: List<Uri>, title: String, body: String, entryId: String? = null) {
+    fun importPhotos(uris: List<Uri>, title: String, body: String, entryId: String? = null, publish: Boolean = true) {
         require(uris.isNotEmpty() && uris.size <= 20) { "Select between 1 and 20 photos" }
         val owner = account().scope
         val entry = if (entryId == null) newEntry("photo").put("title", title).put("body", body)
@@ -118,7 +121,7 @@ class JournalStore private constructor(private val context: Context) {
                 draft(entry)
             } finally { part.delete() }
         }
-        save(entry.put("_draft", false))
+        if (publish) save(entry.put("_draft", false)) else draft(entry)
     }
     fun importRecording(session: CaptureStore.SavedSession) {
         val owner = account().scope
@@ -141,6 +144,29 @@ class JournalStore private constructor(private val context: Context) {
             media.put(JSONObject().put("id", id).put("kind", "audio").put("sequence", sequence).put("mime", "audio/wav").put("size", destination.length()))
         }
         save(entry)
+    }
+    suspend fun photo(owner: String, entryId: String, mediaId: String): File = withContext(Dispatchers.IO) {
+        check(account().scope == owner) { "Account changed" }
+        val entry = JSONObject(checkNotNull(dao.record(owner, entryId)).json)
+        val media = entry.optJSONArray("media") ?: JSONArray()
+        val item = (0 until media.length()).map { media.getJSONObject(it) }.first { it.getString("id") == mediaId && it.optString("kind") == "photo" }
+        val file = mediaFile(owner, mediaId)
+        val size = item.getLong("size")
+        // Cached photos stay usable while the sync worker owns the connection lock.
+        if (file.isFile && file.length() == size) return@withContext file
+        JournalWorker.connectionLock.withLock {
+            val current = account()
+            check(current.scope == owner) { "Account changed" }
+            val latest = JSONObject(checkNotNull(dao.record(owner, entryId)).json)
+            check(!latest.optBoolean("deleted")) { "Deleted photo is not available offline" }
+            if (!file.isFile || file.length() != size) {
+                check(file.parentFile!!.usableSpace > size + 2_000_000) { "Not enough storage" }
+                val http = JournalHttp(current)
+                val url = http.json("GET", "entries/$entryId/media/$mediaId").getString("url")
+                http.download(url, file, size)
+            }
+            file
+        }
     }
     fun enqueue(owner: String = account().scope, download: String? = null) {
         val work = OneTimeWorkRequestBuilder<JournalWorker>().setInputData(workDataOf("owner" to owner, "download" to download))
