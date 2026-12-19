@@ -50,7 +50,7 @@ fun AppTheme(content: @Composable (Appearance) -> Unit) {
                     Text(error!!)
                     Button(onClick = { error = null; attempt++ }) { Text("Retry") }
                 }
-                appearance == null -> Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) { LoadingState("Opening AJ apps…") }
+                appearance == null -> Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) { LoadingState("Opening apps…") }
                 else -> content(mode)
             }
         }

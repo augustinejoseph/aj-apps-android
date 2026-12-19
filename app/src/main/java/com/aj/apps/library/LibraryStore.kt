@@ -23,6 +23,8 @@ class LibraryStore private constructor(private val context: Context) {
     val status = MutableStateFlow("")
     val syncing = MutableStateFlow(false)
     val revision = MutableStateFlow(0L)
+    val serverResume = MutableStateFlow<String?>(null)
+    private var warmedResume = ""
     fun account() = checkNotNull(credentials.account()) { "Sign in to Library first" }
     fun refresh() {
         val owner = credentials.account()?.scope
@@ -33,7 +35,40 @@ class LibraryStore private constructor(private val context: Context) {
             book.put("_offline", marker != null && marker.text("sourceVersion") == book.text("sourceVersion") && marker.text("cardsVersion") == book.text("activeVersion") && original(owner, id).isFile)
         }.sortedByDescending { it.text("createdAt") }
         operations.value = if (owner == null) emptyList() else dao.operations(owner)
+        serverResume.value = owner?.let { read(it, "resume") }
         revision.value++
+    }
+    fun rememberServerResume(owner: String, remote: List<JSONObject>): JSONObject? {
+        val target = libraryLastReading(remote)
+        if (target == null) dao.remove(owner, "resume") else write(owner, "resume", target)
+        if (credentials.account()?.scope == owner) serverResume.value = target?.toString()
+        return target
+    }
+    // Called in the background under the account connection lock, never from the navigation tap.
+    fun refreshServerResume(owner: String) {
+        val current = account()
+        check(current.scope == owner) { "Account changed" }
+        val http = LibraryHttp(current)
+        val remote = JSONArray(http.call("GET", "books")).objects()
+        val target = rememberServerResume(owner, remote) ?: return
+        val id = target.getString("book")
+        val book = remote.first { it.text("id") == id }
+        database.runInTransaction {
+            write(owner, "book:$id", pendingMetadata(owner, id, book))
+            var state = book.optJSONObject("state") ?: emptyReadingState()
+            dao.operations(owner).filter { it.book == id && it.kind == "mutation" }.forEach { state = LibraryModel.apply(state, JSONObject(it.json)) }
+            write(owner, "state:$id", state)
+        }
+        refresh()
+        val version = target.getString("version")
+        val key = "$owner:$id:${book.text("sourceVersion")}:$version"
+        if (warmedResume == key && asset(owner, "source:$id").isFile && (version == "original" || asset(owner, "cards:$id:$version").isFile)) return
+        if (book.text("sourceVersion").isNotBlank() && read(owner, "source:$id")?.let(::JSONObject)?.text("version") != book.text("sourceVersion")) {
+            write(owner, "source:$id", http.json("GET", "books/$id/source"))
+        }
+        if (version != "original" && read(owner, "cards:$id:$version") == null) write(owner, "cards:$id:$version", http.call("GET", "books/$id/runs/$version/cards"))
+        warmedResume = key
+        refresh()
     }
     private fun asset(owner: String, key: String) = File(directory(owner), NativeCredentials.hash(key) + ".json")
     private val assetLock = Any()

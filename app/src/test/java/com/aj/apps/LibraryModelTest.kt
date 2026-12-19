@@ -8,6 +8,52 @@ import org.junit.Test
 import java.util.UUID
 
 class LibraryModelTest {
+    @Test fun readerOnlyShowsChapterAtBoundaryAndFiltersRunningHeader() {
+        fun paragraph(id: String, text: String, top: Int) = JSONObject().put("id", id).put("text", text).put("bbox", org.json.JSONArray(listOf(0, top, 100, top + 20)))
+        val sections = listOf(
+            JSONObject().put("chapter", "Chapter one").put("height", 1000).put("paragraphs", org.json.JSONArray().put(paragraph("p0", "Body", 50))),
+            JSONObject().put("chapter", "Chapter one").put("height", 1000).put("paragraphs", org.json.JSONArray().put(paragraph("p1", "Chapter one", 20)).put(paragraph("p2", "Chapter one", 500))),
+            JSONObject().put("chapter", "Chapter two").put("paragraphs", org.json.JSONArray().put(paragraph("p3", "Chapter two", 20))))
+        assertTrue(libraryShowChapter(sections, 0))
+        assertFalse(libraryShowChapter(sections, 1))
+        assertFalse(libraryShowChapter(sections, 2))
+        assertEquals(listOf("p2"), libraryReaderParagraphs(sections, 1).map { it.text("id") })
+        assertEquals(2, sections[1].array("paragraphs").length())
+    }
+    @Test fun dictionaryNormalizesPunctuationCaseAndUnicodeWithoutDroppingPhrases() {
+        assertEquals("practice", LibraryDictionary.normalize("  “PRACTICE!” "))
+        assertEquals("café", LibraryDictionary.normalize("Cafe\u0301"))
+        assertEquals("take care", LibraryDictionary.normalize("Take care."))
+    }
+
+    @Test fun resumeChoosesLatestServerLocationAcrossBooksAndVersions() {
+        fun book(id: String, version: String, location: String, at: String) = JSONObject().put("id", id).put("state", JSONObject().put("progress",
+            JSONObject().put(version, JSONObject().put("location", location).put("locationAt", at))))
+        val original = book("newer-import", "original", "p5", "2026-12-19T09:00:00.000Z")
+        val cards = book("older-import", "cards-v2", "card7", "2026-12-19T10:00:00.000Z")
+        val empty = book("no-position", "original", "", "2026-12-19T11:00:00.000Z")
+        val target = libraryLastReading(listOf(empty, original, cards))!!
+        assertEquals("older-import", target.text("book"))
+        assertEquals("cards-v2", target.text("version"))
+        assertEquals("card7", target.text("location"))
+        assertNull(libraryLastReading(listOf(empty)))
+    }
+    @Test fun contentsGroupsRepeatedChapterTitlesWithoutRemovingSourceSections() {
+        val sections = listOf(" One ", "ONE", "Two", "One", "", "").map { JSONObject().put("chapter", it) }
+        assertEquals(listOf(0, 2, 4, 5), libraryContents(sections))
+        assertEquals(6, sections.size)
+    }
+    @Test fun homeProgressUsesLatestOriginalOrActiveCardsAndIgnoresArchivedVersions() {
+        val original = JSONObject().put("furthest", .2).put("locationAt", "2026-12-18T10:00:00.000Z")
+        val cards = JSONObject().put("furthest", .4).put("locationAt", "2026-12-18T11:00:00.000Z")
+        val archived = JSONObject().put("furthest", .9).put("locationAt", "2026-12-18T12:00:00.000Z")
+        val book = JSONObject().put("activeVersion", "cards-v1").put("state", JSONObject().put("progress",
+            JSONObject().put("original", original).put("cards-v1", cards).put("archived", archived)))
+        assertEquals(.4, libraryBookProgress(book)!!.getDouble("furthest"), 0.0)
+        original.put("locationAt", "2026-12-18T13:00:00.000Z")
+        assertEquals(.2, libraryBookProgress(book)!!.getDouble("furthest"), 0.0)
+        assertNull(libraryBookProgress(JSONObject()))
+    }
     private fun progress(version: String = "original", epoch: String = "1970-01-01T00:00:00.000Z", fraction: Double = .5, location: String = "p2", reset: Boolean = false) =
         JSONObject().put("id", UUID.randomUUID().toString()).put("kind", "progress").put("version", version).put("epoch", epoch).put("reset", reset)
             .put("completed", org.json.JSONArray().put(location)).put("furthest", fraction).put("location", location).put("at", "2026-12-18T10:00:00.000Z").put("finished", false)

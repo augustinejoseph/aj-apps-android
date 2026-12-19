@@ -27,3 +27,35 @@ Journal-specific sign-in and entry presentation belong under `journal/`; shared 
 Photo tiles reserve their square footprint while loading. Visible photos automatically download into the account-private cache with authorized URLs, size checks and atomic finalization. Cached photos bypass the sync connection lock and remain usable offline; retries are explicit icon actions after a failure. Never show Download photo as the normal photo content. The full-entry Offline action still downloads all media, including audio. Theme containers, navigation indicators and borders use semantic paper/green colors.
 
 Routine synchronization and local-draft states use semantic icons with accessible descriptions rather than repeated visible status text. Keep error recovery, save controls and recording feedback actionable.
+
+## Library home and settings — 2026-12-19
+
+Library filters share one row: equal-width category and reading dropdowns, then a 48dp icon to switch between grid and column views. Column cards have a uniform 152dp height; grid cards have a uniform 292dp height, bounded titles/authors and reserved cover space. Grid adapts to available width. Routine format/readiness and successful-sync copy are omitted; reading progress, offline availability and actionable import errors remain visible.
+
+Bottom destinations are Books, Reading now and Settings, with a separate import action. Reading now uses the latest reading state of the original or selected cards and sorts ongoing books by last reading time. Sync queue, retries and cancellation remain available through Settings. Settings uses aligned Account, Sync, AI model, Recorded usage and Reader cards.
+
+All activities default to the no-action-bar theme. Only the launcher uses the starting theme and installs its splash before switching to the app theme; do not apply the starting theme to secondary activities. The system-generated app-name title bar must never sit above Compose chrome.
+
+Cover decoding starts with sample size 1, downsampling to at most 400 × 600. Private cached covers render without waiting for the sync lock. Missing covers fetch automatically, retry once after transient failure, retry on revision changes, and offer an accessible retry button. Cover loading preserves layout; images fit their reserved frame without cropping.
+
+## Library reader refinement — 2026-12-19
+
+An open book replaces the Library home header with one compact toolbar: back to Books, a bounded book title/current-section selector, search, reading settings and an overflow menu. The title selector exposes Read, Cards, Notes, Highlights, Processing and Details. Search replaces the toolbar controls and clears on close. Source-result jumps clear the query so the full passage is visible.
+
+Keep the text-size, line-spacing, dictionary and PDF-layout controls in the Reading settings sheet rather than above each chapter. Contents, bookmark/note, download, refresh and finished/reset actions remain available in menus. Read uses a fixed bottom Previous / section count + Contents / Next row; navigation disables at the section boundaries and while saving. Paragraphs use consistent margins and omit Android TextView's extra font padding. PDF zoom uses labeled accessible icon buttons and a percentage.
+
+Cached reading remains visible during refresh. A failed refresh with saved source shows a concise saved-content notice with retry. Embedded illustration decoding initializes its bitmap sample size before division, matching the cover fix.
+
+## Server resume, Contents and immersive reading — 2026-12-19
+
+The second Library navigation item, Reading now, is a resume action: fetch the current account's books from the server and open the most recent nonempty reading location across originals/card versions. Carry its version and location into the reader; do not let an older cached position or the active card version override this explicit target. A missing saved position or failed request leaves Books visible with feedback.
+
+Contents lists each normalized nonempty chapter title once, linking to its first source section. Continuation pages retain their original IDs, text, order, progress and previous/next navigation. The current chapter is marked even when the reader is on a later continuation page. Untitled sections remain individually accessible.
+
+Read adds a fullscreen icon immediately to the right of Next. A quick centre-column tap toggles the top/bottom chrome with fade/size animation and hides/restores system bars. Back first exits fullscreen; leaving the reader restores system bars. Left/right horizontal swipes navigate bounded source sections. Vertical scrolling and long-press text selection remain available; zoomed PDFs keep horizontal panning rather than turning that drag into navigation.
+
+Shared headers show plain module names; the apps sheet is titled Your apps. The signed-in email and a 48dp sign-out icon share a row, with the icon aligned right. Its existing module-specific confirmation, pending-work and retention/discard flow remain mandatory before account changes.
+
+## Reader selection and page stability — 2026-12-19
+
+Quiet page-progress saves do not display or insert a top loading bar. Each source page has an independent initial scroll position, and saved typography is read before layout. Extra chapter headings are shown only at chapter boundaries and omitted when the body already contains the heading. Settled text selection uses a bottom sheet with bounded selected text, English/Malayalam language chips, meaning or an actionable empty state, Highlight, and Close.

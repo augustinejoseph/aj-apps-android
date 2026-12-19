@@ -40,7 +40,7 @@ fun AppHeader(title: String, onApps: () -> Unit, syncEnabled: Boolean, syncing: 
                 modifier = Modifier.fillMaxWidth().focusRequester(requester))
             LaunchedEffect(Unit) { requester.requestFocus() }
         } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Text("AJ $title", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             if (onSearch != null) IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, "Search") }
             IconButton(onClick = onSync, enabled = syncEnabled, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
                 if (syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)

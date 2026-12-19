@@ -56,7 +56,7 @@ class NavigationTest {
         rule.onNodeWithText("Apps").assertDoesNotExist()
         rule.onNodeWithContentDescription("Close search").performClick()
         rule.onNodeWithContentDescription("Sync").assertExists()
-        rule.onNodeWithText("AJ Journal").assertExists()
+        rule.onNodeWithText("Journal").assertExists()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 

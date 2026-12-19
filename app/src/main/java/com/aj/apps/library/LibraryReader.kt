@@ -16,6 +16,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -27,6 +31,38 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+
+internal class LibrarySelectionTextView(context: android.content.Context) : TextView(context) {
+    var selectionReady: ((Int, Int, String) -> Unit)? = null
+    var selectionMode: ActionMode? = null
+    private var dragging = false
+    private val deliver = Runnable {
+        if (!dragging && hasSelection()) {
+            val start = minOf(selectionStart, selectionEnd).coerceAtLeast(0)
+            val end = maxOf(selectionStart, selectionEnd).coerceAtMost(text.length)
+            if (end > start) {
+                val selected = text.subSequence(start, end).toString()
+                selectionMode?.finish()
+                selectionReady?.invoke(start, end, selected)
+            }
+        }
+    }
+    private fun schedule() { removeCallbacks(deliver); if (hasSelection()) postDelayed(deliver, 350) }
+    override fun onSelectionChanged(start: Int, end: Int) {
+        super.onSelectionChanged(start, end)
+        if (isAttachedToWindow) schedule()
+    }
+    override fun performClick(): Boolean = super.performClick()
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) { dragging = true; removeCallbacks(deliver) }
+        val handled = super.onTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+            dragging = false; schedule()
+        }
+        return handled
+    }
+    override fun onDetachedFromWindow() { removeCallbacks(deliver); super.onDetachedFromWindow() }
+}
 
 @Composable
 fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, annotations: List<JSONObject>, focused: Boolean,
@@ -44,7 +80,7 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
                 val bytes = android.util.Base64.decode(image.substringAfter(","), android.util.Base64.DEFAULT)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                val options = BitmapFactory.Options().apply { while (bounds.outWidth / inSampleSize > 1800 || bounds.outHeight / inSampleSize > 2400) inSampleSize *= 2 }
+                val options = BitmapFactory.Options().apply { inSampleSize = 1; while (bounds.outWidth / inSampleSize > 1800 || bounds.outHeight / inSampleSize > 2400) inSampleSize *= 2 }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
             }.getOrNull() }; failed = bitmap == null
         }
@@ -53,15 +89,20 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
         else LoadingState("Loading illustration…")
     }
     if (text.isNotBlank()) AndroidView(factory = { context ->
-        TextView(context).apply {
+        LibrarySelectionTextView(context).apply {
             setTextIsSelectable(true)
+            includeFontPadding = false
             typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
             customSelectionActionModeCallback = object : ActionMode.Callback {
                 override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                    menu.add(0, 7001, 1, "Highlight"); menu.add(0, 7002, 2, "Note"); menu.add(0, 7003, 3, "Define"); return true
+                    selectionMode = mode
+                    menu.add(0, 7003, 0, "Dictionary").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    menu.add(0, 7001, 1, "Highlight").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    menu.add(0, 7002, 2, "Note")
+                    return true
                 }
                 override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
-                override fun onDestroyActionMode(mode: ActionMode) {}
+                override fun onDestroyActionMode(mode: ActionMode) { selectionMode = null }
                 override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                     if (item.itemId !in 7001..7003) return false
                     val start = minOf(selectionStart, selectionEnd).coerceAtLeast(0)
@@ -72,6 +113,7 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
             }
         }
     }, modifier = Modifier.fillMaxWidth(), update = { view ->
+        view.selectionReady = { start, end, selected -> currentAction("selection", start, end, selected) }
         val styled = SpannableString(text)
         if (focused) styled.setSpan(BackgroundColorSpan(highlight), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         annotations.filter { it.text("kind") == "highlight" && !it.optBoolean("deleted") }.forEach { annotation ->
@@ -89,8 +131,10 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
 }
 
 @Composable
-fun LibraryPdf(file: File, page: Int, targets: List<JSONObject>) {
-    var zoom by remember { mutableFloatStateOf(1f) }
+fun LibraryPdf(file: File, page: Int, targets: List<JSONObject>, onZoom: (Boolean) -> Unit = {}) {
+    val zoomChanged by rememberUpdatedState(onZoom)
+    var zoom by remember(file.path, page) { mutableFloatStateOf(1f) }
+    LaunchedEffect(zoom) { zoomChanged(zoom > 1f) }
     var bitmap by remember(file.path, page) { mutableStateOf<Bitmap?>(null) }
     var error by remember(file.path, page) { mutableStateOf<String?>(null) }
     LaunchedEffect(file.path, page, zoom, targets.toString()) {
@@ -117,7 +161,11 @@ fun LibraryPdf(file: File, page: Int, targets: List<JSONObject>) {
             }
         } catch (e: Exception) { error = e.message ?: "Could not open PDF. The original is retained." }
     }
-    Row { TextButton(onClick = { zoom = (zoom - .25f).coerceAtLeast(1f) }) { Text("−") }; TextButton(onClick = { zoom = (zoom + .25f).coerceAtMost(3f) }) { Text("+") } }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        IconButton(enabled = zoom > 1f, onClick = { zoom = (zoom - .25f).coerceAtLeast(1f) }) { Icon(Icons.Outlined.ZoomOut, "Zoom out") }
+        Text("${(zoom * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+        IconButton(enabled = zoom < 3f, onClick = { zoom = (zoom + .25f).coerceAtMost(3f) }) { Icon(Icons.Outlined.ZoomIn, "Zoom in") }
+    }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     bitmap?.let { image -> Box(Modifier.horizontalScroll(rememberScrollState())) {
         Image(image.asImageBitmap(), "Original PDF page ${page + 1}", Modifier.width((360 * zoom).dp).height((360 * zoom * image.height / image.width).dp))

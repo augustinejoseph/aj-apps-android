@@ -11,6 +11,51 @@ fun JSONObject.array(key: String) = optJSONArray(key) ?: JSONArray()
 fun JSONObject.text(key: String) = if (isNull(key)) "" else optString(key)
 fun emptyReadingState() = JSONObject().put("progress", JSONObject()).put("annotations", JSONArray())
 
+// The most recently read original or selected card version drives the home reading state.
+fun libraryBookProgress(book: JSONObject): JSONObject? {
+    val progress = book.optJSONObject("state")?.optJSONObject("progress") ?: return null
+    return listOf("original", book.text("activeVersion")).distinct().mapNotNull { progress.optJSONObject(it) }
+        .maxByOrNull { it.text("locationAt") }
+}
+
+fun libraryLastReading(books: List<JSONObject>): JSONObject? = books.flatMap { book ->
+    val progress = book.optJSONObject("state")?.optJSONObject("progress") ?: JSONObject()
+    progress.keys().asSequence().mapNotNull { version ->
+        val position = progress.optJSONObject(version) ?: return@mapNotNull null
+        if (position.text("location").isBlank() || position.text("locationAt").isBlank()) return@mapNotNull null
+        JSONObject().put("book", book.text("id")).put("version", version)
+            .put("location", position.text("location")).put("at", position.text("locationAt"))
+    }.toList()
+}.maxByOrNull { it.text("at") }
+
+fun libraryChapterKey(section: JSONObject) = section.text("chapter").trim().replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+
+fun libraryContents(sections: List<JSONObject>): List<Int> {
+    val seen = mutableSetOf<String>()
+    return sections.indices.filter { index ->
+        val title = libraryChapterKey(sections[index])
+        title.isBlank() || seen.add(title)
+    }
+}
+
+fun libraryReaderParagraphs(sections: List<JSONObject>, index: Int): List<JSONObject> {
+    val section = sections.getOrNull(index) ?: return emptyList()
+    val continuation = index > 0 && libraryChapterKey(section) == libraryChapterKey(sections[index - 1])
+    return section.array("paragraphs").objects().filterNot { paragraph ->
+        val bounds = paragraph.optJSONArray("bbox")
+        continuation && libraryChapterKey(section).isNotBlank() && section.optDouble("height", 0.0) > 0 &&
+            bounds != null && bounds.length() == 4 && bounds.optDouble(1) < section.optDouble("height") * .15 &&
+            paragraph.text("text").trim().replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT) == libraryChapterKey(section)
+    }
+}
+
+fun libraryShowChapter(sections: List<JSONObject>, index: Int): Boolean = index in sections.indices &&
+    libraryChapterKey(sections[index]).isNotBlank() &&
+    (index == 0 || libraryChapterKey(sections[index]) != libraryChapterKey(sections[index - 1])) &&
+    sections[index].array("paragraphs").objects().take(2).none {
+        it.text("text").trim().replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT) == libraryChapterKey(sections[index])
+    }
+
 object LibraryModel {
     private val iso = java.time.format.DateTimeFormatterBuilder().appendInstant(3).toFormatter()
     fun apply(state: JSONObject, mutation: JSONObject): JSONObject {

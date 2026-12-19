@@ -22,6 +22,8 @@ import com.aj.apps.MainActivity
 import com.aj.apps.shared.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import androidx.lifecycle.repeatOnLifecycle
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,6 +31,7 @@ import org.json.JSONObject
 class LibraryActivity : ComponentActivity() {
     private lateinit var store: LibraryStore
     private var account by mutableStateOf<NativeCredentials.Account?>(null)
+    private val actionLock = Mutex()
     private var restoring by mutableStateOf(true)
     private var busy by mutableStateOf(false)
     private var signingIn by mutableStateOf(false)
@@ -49,12 +52,29 @@ class LibraryActivity : ComponentActivity() {
             val status by store.status.collectAsStateWithLifecycle()
             val operations by store.operations.collectAsStateWithLifecycle()
             val revision by store.revision.collectAsStateWithLifecycle()
+            val serverResume by store.serverResume.collectAsStateWithLifecycle()
+            var resumeMessage by remember { mutableStateOf("Finding your last viewed book…") }
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            LaunchedEffect(account?.scope) {
+                val owner = account?.scope ?: return@LaunchedEffect
+                lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                    while (isActive) {
+                        try {
+                            withContext(Dispatchers.IO) { LibraryWorker.connectionLock.withLock { store.refreshServerResume(owner) } }
+                            resumeMessage = "No reading position saved yet. Open a book to start reading."
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { resumeMessage = "Connect to load your last viewed book." }
+                        delay(60_000)
+                    }
+                }
+            }
             var apps by rememberSaveable { mutableStateOf(false) }
             var help by rememberSaveable { mutableStateOf(false) }
             var code by rememberSaveable { mutableStateOf("") }
             var search by rememberSaveable { mutableStateOf("") }
             var searchOpen by rememberSaveable { mutableStateOf(false) }
             var selected by rememberSaveable { mutableStateOf<String?>(null) }
+            var resume by rememberSaveable { mutableStateOf<String?>(null) }
             var tab by rememberSaveable { mutableStateOf("Books") }
             var signOut by rememberSaveable { mutableStateOf(false) }
             var discard by rememberSaveable { mutableStateOf(false) }
@@ -69,15 +89,17 @@ class LibraryActivity : ComponentActivity() {
                 }, onAppearance = { scope.launch { try { AppearanceStore(this@LibraryActivity).set(it) } catch (_: Exception) { error = "Could not save appearance" } } },
                     onDismiss = { apps = false }, accountEmail = account?.email, onSignOut = { apps = false; signOut = true }, accountModule = "Library")
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                    AppHeader("Library", { apps = true }, account != null && !syncing, syncing, { account?.let { store.enqueue(it.scope) } },
-                        onSearch = if (account != null) ({ searchOpen = true }) else null, searchExpanded = searchOpen, searchQuery = search,
-                        onQueryChange = { search = it }, onCloseSearch = { searchOpen = false; search = "" })
-                    HorizontalDivider()
+                    if (selected == null || account == null) {
+                        AppHeader("Library", { apps = true }, account != null && !syncing, syncing, { account?.let { store.enqueue(it.scope) } },
+                            onSearch = if (account != null) ({ searchOpen = true }) else null, searchExpanded = searchOpen, searchQuery = search,
+                            onQueryChange = { search = it }, onCloseSearch = { searchOpen = false; search = "" })
+                        HorizontalDivider()
+                    }
                     error?.let { message -> Row(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = { error = null }) { Text("Dismiss") }
                     } }
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (busy && selected == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                     when {
                         restoring -> LoadingState("Opening your library…")
                         account == null -> Column(Modifier.padding(horizontal = 24.dp)) {
@@ -86,11 +108,18 @@ class LibraryActivity : ComponentActivity() {
                         }
                         selected != null -> key(account!!.scope, selected) {
                             LibraryBookScreen(store, account!!, selected!!, revision, search, busy, onBack = { selected = null },
-                                onAction = { block -> action(block = block) }, onError = { error = it })
+                                onAction = { block -> action(block = block) }, onError = { error = it }, initialResume = resume,
+                                onProgress = { mutation -> val bookId = selected!!; action(showBusy = false) { store.mutate(bookId, mutation) } })
                         }
                         else -> {
                             LibraryHome(books, status, syncing, operations, search, tab,
-                                onTab = { tab = it }, onOpen = { selected = it }, onImport = { picker.launch(arrayOf("application/pdf", "application/epub+zip", "application/x-mobipocket-ebook", "application/octet-stream")) },
+                                onTab = { destination ->
+                                    if (destination == "Reading now") {
+                                        val target = serverResume?.let(::JSONObject)
+                                        if (target == null) error = resumeMessage
+                                        else { resume = target.toString(); search = ""; searchOpen = false; selected = target.getString("book") }
+                                    } else tab = destination
+                                }, onOpen = { resume = null; selected = it }, onImport = { picker.launch(arrayOf("application/pdf", "application/epub+zip", "application/x-mobipocket-ebook", "application/octet-stream")) },
                                 onRetry = { action { store.retry() } }, busy = busy, store = store, account = account!!,
                                 revision = revision, onAction = { block -> action(block = block) })
                         }
@@ -129,14 +158,14 @@ class LibraryActivity : ComponentActivity() {
             finally { restoring = false }
         }
     }
-    private fun action(block: suspend () -> Unit) {
-        if (busy) return
+    private fun action(showBusy: Boolean = true, block: suspend () -> Unit) {
+        if (showBusy && busy) return
         lifecycleScope.launch {
-            busy = true; error = null
-            try { withContext(Dispatchers.IO) { block() } }
+            if (showBusy) { busy = true; error = null }
+            try { withContext(Dispatchers.IO) { actionLock.withLock { block() } } }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message ?: "Could not finish. Saved work is retained." }
-            finally { busy = false }
+            finally { if (showBusy) busy = false }
         }
     }
     private fun signIn() {

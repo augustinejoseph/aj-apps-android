@@ -6,13 +6,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontFamily
 import com.aj.apps.shared.*
@@ -26,7 +33,10 @@ import java.util.UUID
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, id: String, revision: Long, search: String, busy: Boolean,
-                      onBack: () -> Unit, onAction: (suspend () -> Unit) -> Unit, onError: (String) -> Unit) {
+                      onBack: () -> Unit, onAction: (suspend () -> Unit) -> Unit, onError: (String) -> Unit, initialResume: String? = null, onProgress: ((JSONObject) -> Unit)? = null) {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("library-reader", android.content.Context.MODE_PRIVATE) }
+    val resume = remember(initialResume) { initialResume?.let(::JSONObject) }
     var book by remember { mutableStateOf<JSONObject?>(null) }
     var source by remember { mutableStateOf<JSONObject?>(null) }
     var state by remember { mutableStateOf(emptyReadingState()) }
@@ -35,19 +45,17 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
-    var tab by rememberSaveable { mutableStateOf("Read") }
+    var tab by rememberSaveable { mutableStateOf(if (resume != null && resume.text("version") != "original") "Cards" else "Read") }
     var page by rememberSaveable { mutableIntStateOf(-1) }
-    var version by rememberSaveable { mutableStateOf("") }
-    var focus by rememberSaveable { mutableStateOf("") }
+    var version by rememberSaveable { mutableStateOf(resume?.text("version")?.takeUnless { it == "original" } ?: "") }
+    var focus by rememberSaveable { mutableStateOf(resume?.text("location") ?: "") }
     var original by rememberSaveable { mutableStateOf(true) }
-    var font by rememberSaveable { mutableFloatStateOf(19f) }
-    var spacing by rememberSaveable { mutableFloatStateOf(1.5f) }
-    var language by rememberSaveable { mutableStateOf("English") }
+    var font by rememberSaveable { mutableFloatStateOf(preferences.getFloat("font", 19f).coerceIn(14f, 32f)) }
+    var spacing by rememberSaveable { mutableFloatStateOf(preferences.getFloat("spacing", 1.5f).coerceIn(1f, 2f)) }
+    var language by rememberSaveable { mutableStateOf(preferences.getString("language", "English") ?: "English") }
     var noteDraft by rememberSaveable { mutableStateOf<String?>(null) }
     var noteText by rememberSaveable { mutableStateOf("") }
-    var definitionWord by rememberSaveable { mutableStateOf<String?>(null) }
-    var definition by remember { mutableStateOf<String?>(null) }
-    var definitionError by remember { mutableStateOf<String?>(null) }
+    var selectedPassage by rememberSaveable { mutableStateOf<String?>(null) }
     var delete by rememberSaveable { mutableStateOf(false) }
     var editMetadata by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf("") }
@@ -59,9 +67,23 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
     var usageExpanded by rememberSaveable { mutableStateOf(false) }
     var restoredCardVersion by remember { mutableStateOf("") }
     var toc by rememberSaveable { mutableStateOf(false) }
+    var readerSettings by rememberSaveable { mutableStateOf(false) }
+    var readerSearch by rememberSaveable { mutableStateOf(search) }
     var reset by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf<JSONObject?>(null) }
-    val context = LocalContext.current
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var pdfZoomed by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    val window = (context as? android.app.Activity)?.window
+    val immersive = fullscreen && tab == "Read" && !readerSettings && !toc && noteDraft == null && selectedPassage == null
+    LaunchedEffect(immersive, window) {
+        window?.let {
+            val controller = WindowCompat.getInsetsController(it, view)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (immersive) controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(window) { onDispose { window?.let { WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars()) } } }
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) onAction {
             val file = if (exportConverted) store.converted(account.scope, id) else store.original(account.scope, id)
@@ -69,33 +91,34 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
             context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } } ?: error("Could not open export destination")
         }
     }
-    val preferences = remember { context.getSharedPreferences("library-reader", android.content.Context.MODE_PRIVATE) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     BackHandler(onBack = onBack)
-    suspend fun cached() = withContext(Dispatchers.IO) {
+    BackHandler(enabled = fullscreen && tab == "Read") { fullscreen = false }
+    suspend fun cached(content: Boolean = true) = withContext(Dispatchers.IO) {
         val row = store.read(account.scope, "book:$id")?.let(::JSONObject)
-        val text = store.read(account.scope, "source:$id")?.let(::JSONObject)
+        val text = source?.takeIf { it.text("version") == row?.text("sourceVersion") }
+            ?: store.read(account.scope, "source:$id")?.let(::JSONObject)
         val savedState = store.state(account.scope, id)
-        val savedRuns = store.read(account.scope, "runs:$id")?.let(::JSONArray)?.objects() ?: emptyList()
+        val savedRuns = if (content) store.read(account.scope, "runs:$id")?.let(::JSONArray)?.objects() ?: emptyList() else runs
         val savedSettings = store.read(account.scope, "settings")?.let(::JSONObject)
         val selectedVersion = version.ifBlank { row?.text("activeVersion") ?: "" }
-        val savedCards = if (selectedVersion.isNotBlank()) store.read(account.scope, "cards:$id:$selectedVersion")?.let(::JSONArray)?.objects() ?: emptyList() else emptyList()
+        val savedCards = if (!content && selectedVersion == version) cards
+            else if (selectedVersion.isNotBlank()) store.read(account.scope, "cards:$id:$selectedVersion")?.let(::JSONArray)?.objects() ?: emptyList() else emptyList()
         withContext(Dispatchers.Main) {
             book = row; source = text?.takeIf { it.text("version") == row?.text("sourceVersion") }; state = savedState; runs = savedRuns; settings = savedSettings
             if (version.isBlank()) version = selectedVersion
             cards = savedCards
             if (page < 0 && source != null) {
-                val location = savedState.optJSONObject("progress")?.optJSONObject("original")?.text("location")
-                page = source!!.array("sections").objects().indexOfFirst { it.text("id") == location }.coerceAtLeast(0)
+                val location = if (resume?.text("version") == "original") resume.text("location")
+                    else savedState.optJSONObject("progress")?.optJSONObject("original")?.text("location")
+                page = source!!.array("sections").objects().indexOfFirst { entry ->
+                    entry.text("id") == location || entry.array("paragraphs").objects().any { it.text("id") == location }
+                }.coerceAtLeast(0)
             }
         }
     }
-    LaunchedEffect(revision, version) { cached() }
-    LaunchedEffect(Unit) {
-        font = preferences.getFloat("font", 19f).coerceIn(14f, 32f)
-        spacing = preferences.getFloat("spacing", 1.5f).coerceIn(1f, 2f)
-        language = preferences.getString("language", "English") ?: "English"
-    }
+    LaunchedEffect(revision) { cached(content = false) }
+    LaunchedEffect(version) { if (version.isNotBlank()) cached() }
     LaunchedEffect(refreshKey) {
         loading = true; loadError = null
         cached()
@@ -156,19 +179,21 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
     }
     val sections = source?.array("sections")?.objects() ?: emptyList()
     val section = sections.getOrNull(page.coerceAtLeast(0))
+    LaunchedEffect(page, original) { pdfZoomed = false }
     val annotations = state.array("annotations").objects().filter { !it.optBoolean("deleted") }
     fun mutate(value: JSONObject) { onAction { store.mutate(id, value) } }
-    fun progress(key: String, location: String, fraction: Double, completed: List<String> = emptyList(), finished: Boolean = false, clear: Boolean = false) {
-        mutate(LibraryModel.progress(state, key, location, fraction, completed, finished, clear))
+    fun progress(key: String, location: String, fraction: Double, completed: List<String> = emptyList(), finished: Boolean = false, clear: Boolean = false, quiet: Boolean = false) {
+        val mutation = LibraryModel.progress(state, key, location, fraction, completed, finished, clear)
+        if (quiet && onProgress != null) onProgress(mutation) else mutate(mutation)
     }
     fun navigate(index: Int, target: String = "") {
         if (sections.isEmpty()) return
         page = index.coerceIn(0, sections.lastIndex); focus = target
-        progress("original", sections[page].text("id"), (page + 1).toDouble() / sections.size)
+        progress("original", sections[page].text("id"), (page + 1).toDouble() / sections.size, quiet = true)
     }
     fun jump(target: String) {
         val index = sections.indexOfFirst { s -> s.text("id") == target || s.array("paragraphs").objects().any { it.text("id") == target } }
-        if (index >= 0) { tab = "Read"; navigate(index, target) } else onError("This passage is not available in the downloaded source version.")
+        if (index >= 0) { tab = "Read"; readerSearch = ""; navigate(index, target) } else onError("This passage is not available in the downloaded source version.")
     }
     fun annotate(kind: String, target: String, annotationVersion: String, text: String = "") {
         val value = JSONObject().put("id", UUID.randomUUID().toString()).put("kind", kind).put("annotationId", UUID.randomUUID().toString())
@@ -177,22 +202,36 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
     }
     fun command(action: String, body: JSONObject = JSONObject()) { onAction { store.command(id, "POST", "books/$id/$action", body) } }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to books") }
-            TextButton(enabled = !loading && !busy, onClick = { refreshKey++ }) { Text("Refresh") }
-            TextButton(enabled = !busy, onClick = { onAction { store.download(id) } }) { Text("Save offline") }
+        AnimatedVisibility(visible = !fullscreen || tab != "Read", enter = fadeIn(tween(220)) + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut(tween(180)) + shrinkVertically(shrinkTowards = Alignment.Top)) {
+        LibraryReaderToolbar(
+            title = book?.text("title") ?: "Opening book…", tab = tab, search = readerSearch,
+            onSearch = { readerSearch = it }, onBack = onBack, onTab = { tab = it },
+            onSettings = { readerSettings = true }, onContents = { toc = true },
+            onRefresh = { refreshKey++ }, refreshing = loading, busy = busy || book == null,
+            onDownload = { onAction { store.download(id) } },
+            onBookmark = section?.let { { annotate("bookmark", it.text("id"), "original") } },
+            onNote = section?.let { { annotate("note", it.text("id"), "original") } },
+            onFinish = section?.let { { progress("original", it.text("id"), 1.0, finished = true) } },
+            onReset = { reset = true },
+        )
         }
         if (book == null && loading) { LoadingState("Loading book…"); return@Column }
         if (book == null) { EmptyState("Book unavailable", loadError ?: "Sync your library and try again.") { TextButton(onClick = { refreshKey++ }) { Text("Retry") } }; return@Column }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-            listOf("Read", "Cards", "Notes", "Highlights", "Processing", "Details").forEach { name ->
-                FilterChip(selected = tab == name, onClick = { tab = name }, label = { Text(name) }, modifier = Modifier.padding(horizontal = 4.dp))
+        loadError?.takeIf { (!fullscreen || tab != "Read") && (source == null || refreshKey > 0 || tab != "Read") }?.let { message ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (source != null) "Couldn’t refresh. Showing saved content." else message,
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { refreshKey++ }, enabled = !loading) { Text("Retry") }
             }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        loadError?.let { Text(it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-        LaunchedEffect(page, tab) { if (tab == "Read") listState.scrollToItem(0) }
+        val listState = remember(tab, if (tab == "Read") page else version) { androidx.compose.foundation.lazy.LazyListState() }
+        LaunchedEffect(page, tab, focus) {
+            if (tab == "Read") {
+                val paragraph = libraryReaderParagraphs(sections, page).indexOfFirst { it.text("id") == focus }
+                if (paragraph >= 0) listState.scrollToItem(paragraph + if (libraryShowChapter(sections, page)) 1 else 0)
+            }
+        }
         LaunchedEffect(tab, version, cards.toString(), focus) {
             if (tab == "Cards" && cards.isNotEmpty() && (restoredCardVersion != version || focus.isNotBlank())) {
                 val location = focus.ifBlank { state.optJSONObject("progress")?.optJSONObject(version)?.text("location") ?: "" }
@@ -207,13 +246,18 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                 restoredCardVersion = version
             }
         }
-        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(Modifier.weight(1f).testTag("Reader content").libraryReaderGestures(
+            enabled = tab == "Read" && section != null, swipeEnabled = !pdfZoomed,
+            onPrevious = { if (!busy && page > 0) navigate(page - 1) },
+            onNext = { if (!busy && page < sections.lastIndex) navigate(page + 1) },
+            onToggle = { fullscreen = !fullscreen },
+        ), state = listState, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (tab != "Read") item { Text(book!!.text("title"), style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif)) }
             when (tab) {
                 "Read" -> {
-                    if (search.isNotBlank()) {
+                    if (readerSearch.isNotBlank()) {
                         val matches = sections.asSequence().flatMap { entry -> entry.array("paragraphs").objects().asSequence().map { entry to it } }
-                            .filter { (_, paragraph) -> paragraph.text("text").contains(search, true) }.take(100).toList()
+                            .filter { (_, paragraph) -> paragraph.text("text").contains(readerSearch, true) }.take(100).toList()
                         item { Text("Search in book", style = MaterialTheme.typography.titleMedium) }
                         if (matches.isEmpty()) item { Text("No passages match this search.") }
                         items(matches, key = { "match:${it.second.text("id")}" }) { (entry, paragraph) ->
@@ -222,34 +266,31 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                             }
                         }
                     }
-                    if (section == null) item { EmptyState("The source is not ready", "Finish extraction online, then save this book for offline reading.") { TextButton(onClick = { tab = "Processing" }) { Text("Open processing") } } }
+                    if (section == null) item {
+                        when {
+                            loading -> LoadingState("Loading book content…")
+                            book!!.text("status") == "ready" -> EmptyState("Content unavailable", "Connect to load this book, then save it for offline reading.") {
+                                TextButton(onClick = { refreshKey++ }) { Text("Try again") }
+                            }
+                            else -> EmptyState("The source is not ready", "Finish extraction online, then save this book for offline reading.") {
+                                TextButton(onClick = { tab = "Processing" }) { Text("Open processing") }
+                            }
+                        }
+                    }
                     else {
-                        item {
+                        if (libraryShowChapter(sections, page)) item {
                             Text(section.text("chapter"), style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton(enabled = page > 0 && !busy, onClick = { navigate(page - 1) }) { Text("Previous") }
-                                TextButton(onClick = { toc = true }) { Text("${page + 1} / ${sections.size}") }
-                                TextButton(enabled = page < sections.lastIndex && !busy, onClick = { navigate(page + 1) }) { Text("Next") }
-                            }
-                            if (book!!.text("format") == "pdf") Row { Switch(original, { original = it }); Text("Original PDF", Modifier.padding(12.dp)) }
-                            if (!original || book!!.text("format") != "pdf") {
-                                Text("Text size ${font.toInt()}"); Slider(font, { font = it; preferences.edit().putFloat("font", it).apply() }, valueRange = 14f..32f)
-                                Text("Line spacing"); Slider(spacing, { spacing = it; preferences.edit().putFloat("spacing", it).apply() }, valueRange = 1f..2f)
-                            }
-                            LibraryChoice(language, listOf("English", "Malayalam")) { language = it; preferences.edit().putString("language", it).apply() }
-                            Row { TextButton(enabled = !busy, onClick = { annotate("bookmark", section.text("id"), "original") }) { Text("Bookmark") }
-                                TextButton(enabled = !busy, onClick = { annotate("note", section.text("id"), "original") }) { Text("Add note") } }
                         }
                         val originalFile = store.original(account.scope, id)
                         if (original && book!!.text("format") == "pdf" && originalFile.isFile) item {
-                            LibraryPdf(originalFile, section.optInt("page", 1) - 1, section.array("paragraphs").objects().filter { it.text("id") == focus })
+                            LibraryPdf(originalFile, section.optInt("page", 1) - 1, section.array("paragraphs").objects().filter { it.text("id") == focus }, onZoom = { pdfZoomed = it })
                         } else {
                             if (original && book!!.text("format") == "pdf") item { Text("Save offline to view the original PDF layout. Extracted text is available below.") }
-                            val paragraphs = section.array("paragraphs").objects().filter { search.isBlank() || it.text("text").contains(search, true) }
+                            val paragraphs = libraryReaderParagraphs(sections, page).filter { readerSearch.isBlank() || it.text("text").contains(readerSearch, true) }
                             items(paragraphs, key = { it.text("id") }) { paragraph ->
                                 LibraryParagraph(paragraph, font, spacing, annotations.filter { it.text("version") == "original" && it.text("target") == paragraph.text("id") }, focus == paragraph.text("id")) { kind, start, end, text ->
                                     when (kind) {
-                                        "define" -> { definitionWord = text; definition = null; definitionError = null }
+                                        "define", "selection" -> selectedPassage = JSONObject().put("target", paragraph.text("id")).put("start", start).put("end", end).put("text", text).toString()
                                         "highlight" -> annotate(kind, paragraph.text("id"), "original", JSONObject().put("start", start).put("end", end).put("text", text).toString())
                                         else -> annotate(kind, paragraph.text("id"), "original", text)
                                     }
@@ -257,10 +298,6 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                             }
                         }
                         items(section.array("warnings").strings()) { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        item { Row {
-                            TextButton(enabled = !busy, onClick = { progress("original", section.text("id"), 1.0, finished = true) }) { Text("Mark finished") }
-                            TextButton(enabled = !busy, onClick = { reset = true }) { Text("Reset progress") }
-                        } }
                     }
                 }
                 "Cards" -> {
@@ -271,7 +308,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                     cards.forEach { group ->
                         if (group.text("bookSummary").isNotBlank()) item { Text("Book summary", style = MaterialTheme.typography.titleLarge); Text(group.text("bookSummary")) }
                         if (group.text("summary").isNotBlank()) item { Text("Chapter summary", style = MaterialTheme.typography.titleMedium); Text(group.text("summary")) }
-                        items(group.array("cards").objects().filter { search.isBlank() || it.toString().contains(search, true) }, key = { it.text("id") }) { card ->
+                        items(group.array("cards").objects().filter { readerSearch.isBlank() || it.toString().contains(readerSearch, true) }, key = { it.text("id") }) { card ->
                             OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(card.text("title"), style = MaterialTheme.typography.titleLarge); Text(card.text("idea"))
                                 listOf("arguments", "examples", "caveats").forEach { field -> if (card.array(field).length() > 0) {
@@ -293,7 +330,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                     if (version.isNotBlank()) item { TextButton(enabled = !busy, onClick = { reset = true }) { Text("Reset card progress") } }
                 }
                 "Notes", "Highlights" -> {
-                    val visible = annotations.filter { (tab != "Highlights" || it.text("kind") == "highlight") && (search.isBlank() || it.text("text").contains(search, true)) }
+                    val visible = annotations.filter { (tab != "Highlights" || it.text("kind") == "highlight") && (readerSearch.isBlank() || it.text("text").contains(readerSearch, true)) }
                     if (visible.isEmpty()) item { EmptyState("No ${tab.lowercase()} yet", "Select text in the reader, or add a note or bookmark to a passage or card.") }
                     items(visible, key = { it.text("id") }) { annotation -> OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
                         Text(annotation.text("kind").replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleMedium)
@@ -378,10 +415,48 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                 }
             }
         }
+        AnimatedVisibility(visible = !fullscreen && tab == "Read" && section != null,
+            enter = fadeIn(tween(220)) + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(180)) + shrinkVertically(shrinkTowards = Alignment.Bottom)) {
+            LibraryReadingNavigation(
+                page = page.coerceAtLeast(0), count = sections.size, busy = busy,
+                onPrevious = { navigate(page - 1) }, onNext = { navigate(page + 1) }, onContents = { toc = true },
+                onFullscreen = { fullscreen = true },
+            )
+        }
+    }
+    if (readerSettings) ModalBottomSheet(onDismissRequest = { readerSettings = false }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 550.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Reading settings", style = MaterialTheme.typography.titleLarge)
+            if (book?.text("format") == "pdf") Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Original PDF layout", Modifier.weight(1f))
+                Switch(original, { original = it })
+            }
+            if (!original || book?.text("format") != "pdf") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Text size"); Text("${font.toInt()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Slider(font, { font = it; preferences.edit().putFloat("font", it).apply() }, valueRange = 14f..32f)
+                Text("Line spacing")
+                Slider(spacing, { spacing = it; preferences.edit().putFloat("spacing", it).apply() }, valueRange = 1f..2f)
+            }
+            Text("Dictionary language", style = MaterialTheme.typography.labelLarge)
+            LibraryChoice(language, listOf("English", "Malayalam")) { language = it; preferences.edit().putString("language", it).apply() }
+        }
     }
     if (toc) ModalBottomSheet(onDismissRequest = { toc = false }) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp), contentPadding = PaddingValues(16.dp)) {
-            items(sections, key = { it.text("id") }) { s -> TextButton(onClick = { toc = false; navigate(sections.indexOf(s)) }) { Text("${s.optInt("page")} · ${s.text("chapter")}") } }
+        Text("Contents", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            items(libraryContents(sections), key = { sections[it].text("id") }) { index ->
+                val s = sections[index]
+                TextButton(enabled = !busy, onClick = { toc = false; tab = "Read"; navigate(index) }, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text("${index + 1}", style = MaterialTheme.typography.labelLarge)
+                        Text(s.text("chapter").ifBlank { "Section ${index + 1}" }, Modifier.weight(1f))
+                        if (index == page || libraryChapterKey(s).isNotBlank() && libraryChapterKey(s) == section?.let(::libraryChapterKey)) Text("Current", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
     }
     if (reset) AlertDialog(onDismissRequest = { reset = false }, title = { Text("Reset reading progress?") }, text = { Text("Reset the reading position and completed cards for this version. Previously saved progress on older devices will be ignored.") }, confirmButton = {
@@ -409,17 +484,45 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
             withContext(Dispatchers.Main) { quote = null }
         } }) { Text("Confirm and generate") } }, dismissButton = { TextButton(enabled = !busy, onClick = { quote = null }) { Text("Cancel") } })
     }
-    definitionWord?.let { word ->
-        LaunchedEffect(word, language) {
-            definition = null; definitionError = null
-            try { definition = withContext(Dispatchers.IO) { LibraryWorker.connectionLock.withLock { LibraryDictionary.lookup(store, language, word) } } }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { definitionError = e.message ?: "Connect once to download this dictionary." }
+    selectedPassage?.let { raw ->
+        val selection = remember(raw) { JSONObject(raw) }
+        val text = selection.text("text")
+        var meanings by remember(raw) { mutableStateOf(emptyMap<String, String>()) }
+        var looking by remember(raw) { mutableStateOf(text.length <= 150) }
+        var lookupFailed by remember(raw) { mutableStateOf(false) }
+        var chosen by remember(raw) { mutableStateOf<String?>(null) }
+        LaunchedEffect(raw, language) {
+            meanings = emptyMap(); looking = text.length <= 150; lookupFailed = false
+            if (text.length <= 150) for (candidate in listOf(language, if (language == "English") "Malayalam" else "English")) {
+                ensureActive()
+                try {
+                    val meaning = withContext(Dispatchers.IO) { LibraryDictionary.lookup(store, account, candidate, text) }
+                    if (meaning != null) meanings = meanings + (candidate to meaning)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { lookupFailed = true }
+            }
+            looking = false
         }
-        AlertDialog(onDismissRequest = { definitionWord = null }, title = { Text(word) }, text = {
-            Column { LibraryChoice(language, listOf("English", "Malayalam")) { language = it; preferences.edit().putString("language", it).apply() }
-                if (definition == null && definitionError == null) LoadingState("Looking up word…")
-                else Text(definition ?: definitionError ?: "No definition") }
-        }, confirmButton = { TextButton(onClick = { definitionWord = null }) { Text("Close") } })
+        val activeLanguage = chosen ?: language.takeIf { meanings.containsKey(it) } ?: meanings.keys.firstOrNull() ?: language
+        ModalBottomSheet(onDismissRequest = { selectedPassage = null }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Selected text", style = MaterialTheme.typography.titleLarge)
+                Text(text, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("English", "Malayalam").forEach { candidate ->
+                        FilterChip(selected = activeLanguage == candidate, onClick = { chosen = candidate }, enabled = meanings.containsKey(candidate), label = { Text(if (candidate == "Malayalam") "മലയാളം" else candidate) })
+                    }
+                }
+                val meaning = meanings[activeLanguage]
+                if (meaning != null) Text(meaning)
+                else if (looking) LoadingState("Looking up meaning…")
+                else Text(if (lookupFailed) "Connect once to download the dictionary. You can still highlight this selection." else "No dictionary meaning available for this selection. You can still highlight it.")
+                if (meaning != null && activeLanguage == "Malayalam") Text("Malayalam definitions: Olam · ODbL", style = MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(enabled = !busy && raw.length <= 20000, onClick = { annotate("highlight", selection.text("target"), "original", JSONObject().put("start", selection.getInt("start")).put("end", selection.getInt("end")).put("text", text).toString()); selectedPassage = null }) { Text("Highlight") }
+                    TextButton(onClick = { selectedPassage = null }) { Text("Close") }
+                }
+            }
+        }
     }
 }

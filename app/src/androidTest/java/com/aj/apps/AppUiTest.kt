@@ -35,9 +35,9 @@ class AppUiTest {
         rule.onNodeWithText("Apps").performClick()
         rule.onNodeWithText("Library").performClick()
         androidx.test.espresso.Espresso.pressBack()
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("AJ Health").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Health").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Go to Journal").performClick()
-        rule.onNodeWithText("AJ Journal").assertExists()
+        rule.onNodeWithText("Journal").assertExists()
     }
     @Test fun signedInGalleryViewerMoreAndPhotoEditorAreConnected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

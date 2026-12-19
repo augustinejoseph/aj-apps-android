@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import com.aj.apps.AppModule
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -23,7 +25,7 @@ fun AppsSheet(selected: AppModule, appearance: Appearance, onSelect: (AppModule)
               accountEmail: String? = null, onSignOut: () -> Unit = {}, accountModule: String = "Journal") {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
-            Text("Your AJ apps", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text("Your apps", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(16.dp))
             AppModule.entries.forEach { app ->
                 TextButton(onClick = { onSelect(app) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
@@ -46,8 +48,10 @@ fun AppsSheet(selected: AppModule, appearance: Appearance, onSelect: (AppModule)
             }
             if (accountEmail != null) {
                 HorizontalDivider(Modifier.padding(vertical = 16.dp))
-                Text(accountEmail, style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = onSignOut) { Text("Sign out of $accountModule") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(accountEmail, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = onSignOut) { Icon(Icons.AutoMirrored.Outlined.Logout, "Sign out of $accountModule") }
+                }
             }
         }
     }

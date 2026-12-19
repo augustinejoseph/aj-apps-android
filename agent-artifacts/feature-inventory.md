@@ -35,3 +35,30 @@ Confirmed upload formats in lib/model.ts are PDF, EPUB and MOBI (100 MiB default
 ## Production Journal UI — 2026-12-17
 
 Approved scope: finish Journal; mark Notes, Health and Library unavailable. Version 0.5.0 opens the functional Journal activity directly, removes sample content and Compose previews, and uses real startup/account/sync/photo loading and empty/error states. Google sign-in uses the existing secure browser flow with progress and a verified callback to the launcher. Appearance/sign-out live in Your AJ apps. Existing local databases/files are retained. Only Journal needs the already-authored native authorization migration; no other app backend or database is changed. Backend deployment and live/hardware acceptance remain separate pending gates.
+
+## Library UI refinement — 2026-12-19
+
+- Single-row category/reading filters and grid/column icon toggle; consistent-height cards with bounded title/author text and automatically loaded covers.
+- Books / Reading now / Settings navigation. Reading now follows the latest original or active-card reading progress; sync queue/retry/cancel remain under Settings.
+- Removed routine EPUB/ready and successful-sync labels. Account, Sync, AI model, usage and Reader settings use aligned cards.
+- Secondary activities use the app-wide no-action-bar theme, removing the duplicate system app-name header. Cached cover decoding fixes the zero sample-size division and adds automatic/manual recovery.
+
+## Library reader refinement — 2026-12-19
+
+- One reader toolbar with bounded book title, section menu, in-book search, reading settings and overflow actions; the Library home header is hidden while a book is open.
+- Reading settings sheet for font size, line spacing, dictionary language and original PDF layout. Chapter navigation/Contents stays anchored below the text.
+- Existing bookmark/note/download/refresh/finished/reset actions remain accessible. Highlight/Note/Define text selection is retained. PDF zoom uses accessible icons and a percentage.
+- Consistent paragraph margins, concise saved-content refresh notice and embedded illustration sample-size fix. Seven focused reader/home phone checks pass; no new production dependency or backend change.
+
+## Resume and immersive reader follow-up — 2026-12-19
+
+- Reading now fetches the latest server snapshot and directly restores the latest original/card reading target, instead of opening a filtered list. Explicit server targets override stale cached positions/active card versions; pending changes remain intact.
+- Grouped Contents removes duplicate normalized chapter labels while retaining all source sections, navigation, content and source identities.
+- Horizontal swipes navigate sections; the fullscreen icon sits after Next. Centre taps animate toolbar/footer hiding/restoration and toggle system bars. Back first leaves fullscreen; vertical scrolling, long-press selection and zoomed-PDF panning remain available.
+- Plain module names and Your apps; right-aligned sign-out icon beside the email with existing confirmation/retention behavior. Twelve focused phone checks and 16 JVM tests pass.
+
+## Reader continuity and selection — 2026-12-19
+
+- Reading now uses a persisted, account-scoped server target with no network request on tap. Foreground startup/resume and 60-second intervals fetch the latest server target and warm its source/card cache; ordinary sync also updates the target. Offline opens use the last successful snapshot. An initial uncached target still requires connectivity.
+- Page navigation saves progress quietly, starts each page at its own scroll position, keeps cached source objects stable, and applies saved typography before first layout. Chapter labels appear at chapter boundaries; an existing body heading suppresses the extra label. Exact running headers at the top of continuation pages are filtered without renumbering source passages.
+- Settled native text selection automatically opens dictionary/highlight tools. The settings language is preferred, with the other language as a fallback; panel language switches do not change the preference. Public `/dictionaries/en.json` and `/dictionaries/ml.json` downloads are validated and cached. Paragraphs and unavailable definitions retain Highlight; annotations use the same start/end/text range JSON as the web reader. Native Dictionary, Highlight and Note menu actions remain accessible.

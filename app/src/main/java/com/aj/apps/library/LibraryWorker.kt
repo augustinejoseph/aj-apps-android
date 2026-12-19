@@ -125,13 +125,14 @@ class LibraryWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                     }
                 }
             }
+            store.rememberServerResume(owner, remoteBooks.objects())
             remoteBooks.objects().forEach { book ->
                 current(); ensureActive()
                 val id = book.getString("id")
                 store.write(owner, "runs:$id", http.call("GET", "books/$id/runs"))
             }
             store.write(owner, "settings", http.json("GET", "settings"))
-            store.status.value = if (store.dao.operations(owner).isEmpty()) "Library is up to date" else "Some changes need attention in Queue"
+            store.status.value = if (store.dao.operations(owner).isEmpty()) "" else "Some changes need attention in Settings → Sync queue"
             Result.success()
         } catch (e: CancellationException) { throw e }
         catch (e: LibraryHttp.Failure) {

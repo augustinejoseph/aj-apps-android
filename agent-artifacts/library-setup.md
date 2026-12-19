@@ -47,3 +47,33 @@ No device was connected during this implementation (`adb devices -l` returned an
 7. Exercise sign-out with pending work (sync/retain/discard), reconnect the same account and switch to another authorized origin. Verify private files/queues cannot cross accounts. Test background WorkManager and signed upgrades using the eventual release certificate.
 
 Read `validation.md` for actual local check results and the unrelated pre-existing web browser selector failures.
+
+## Home/settings refinement and device checks — 2026-12-19
+
+Replaced the S24 debug installation in place, preserving existing data and account access. Library now has aligned category/reading filters, grid/column switching, consistent card heights and Books / Reading now / Settings navigation. Sync queue/retry/cancellation remain in Settings. Settings groups account, sync, AI model, recorded usage and reader guidance in aligned cards. Routine format/readiness and successful-sync text are removed. The application defaults to the no-action-bar theme, with the starting theme restricted to the splash-aware launcher; secondary activities no longer display a system app-name header.
+
+Cover decoding now explicitly initializes `inSampleSize = 1` before division/downsampling. The previous default zero caused an arithmetic exception that the loader silently caught, leaving placeholders even when cover files had downloaded. Cached images decode outside the sync lock, use a bounded bitmap and fit their frame. Missing/invalid covers are downloaded again; transient failure gets one automatic retry plus revision/manual retries.
+
+Seven focused phone checks passed after the locked screen was unlocked: two home/decoder checks, one real signed-in cover/chrome/navigation check and four existing Library persistence/audience checks. No account credentials or logcat were collected. These checks supersede the earlier statement that Library had not been functionally tested on a device, while the broader import/offline/AI/sign-out acceptance list above remains open.
+
+## Reader presentation — 2026-12-19
+
+Open books now use one compact toolbar instead of the app header plus an action row and horizontal tab chips. Tap the title/current section to switch Read, Cards, Notes, Highlights, Processing or Details. Search and Reading settings have dedicated icons; the overflow contains Contents, bookmark/note, save offline, refresh and reading completion/reset actions. Existing reset confirmation remains in place.
+
+Text size/spacing, dictionary language and original PDF layout move into a scrollable settings sheet. Read keeps section navigation at the bottom and Contents identifies the current section. Text selection's Highlight/Note/Define actions remain intact. Embedded illustrations also fix the default-zero image sample-size failure. This is Android presentation work; the backend and reading persistence contract are unchanged.
+
+Reader verification: final debug build, 14 JVM tests, lint (0 errors) and seven focused S24 checks passed. The isolated saved-text fixture verifies chapter navigation/Contents and settings without changing real reading progress. Actual signed-in reader chrome/settings were also checked. Fresh network source/PDF and annotation-write acceptance are not inferred; see the reader entry in validation.md.
+
+## Server resume and fullscreen follow-up — 2026-12-19
+
+Reading now now requests the current server books snapshot on each tap and resumes its latest saved original/card location, including the saved version when it differs from the active cards. Local pending changes are not discarded and resume itself does not submit a progress mutation. No saved location/network failure is reported while retaining Books; no silently stale local fallback is presented as a server resume.
+
+Contents groups repeated chapter headings from extracted continuation pages, preserving all underlying sections and source identities. Read supports horizontal page/section swipes, an explicit fullscreen button after Next, and animated centre-tap chrome toggling; Back exits fullscreen before leaving. Native text selection and vertical scrolling remain available. Zoomed PDFs preserve panning.
+
+UI headers use Library and Your apps. Apps places the sign-out icon beside the email; module confirmation and existing retention/discard controls remain intact.
+
+## Reader cache and dictionary update — 2026-12-19
+
+Resume snapshots are persisted in the existing account partition. The foreground refresh loop runs at startup/resume and every 60 seconds while STARTED; it uses the existing account connection lock, replays pending state mutations and warms only the current server target. Navigation itself reads the cached target synchronously. Source/card refresh failures leave usable caches in place.
+
+Dictionary files use the web app's public `.json` URLs, a separate dictionary lock and an in-memory account-scoped cache. A corrupt file is deleted and downloaded again. Selection tools prefer the saved language and keep highlighting available without a definition. No migration or new dependency is required.
