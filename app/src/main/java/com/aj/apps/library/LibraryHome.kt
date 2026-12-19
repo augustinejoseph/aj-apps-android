@@ -25,6 +25,9 @@ import org.json.JSONObject
 fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, operations: List<LibraryDatabase.Operation>, search: String, tab: String,
                 onTab: (String) -> Unit, onOpen: (String) -> Unit, onImport: () -> Unit, onRetry: () -> Unit, busy: Boolean,
                 store: LibraryStore, account: NativeCredentials.Account, revision: Long, onAction: (suspend () -> Unit) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = remember { context.getSharedPreferences("library-reader", android.content.Context.MODE_PRIVATE) }
+    var language by remember { mutableStateOf(preferences.getString("language", "English") ?: "English") }
     var category by rememberSaveable { mutableStateOf("All categories") }
     var reading by rememberSaveable { mutableStateOf("All books") }
     var grid by rememberSaveable { mutableStateOf(false) }
@@ -87,8 +90,11 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
                         }
                     }
                 }
+                item { LibrarySettingsCard("Dictionary language") {
+                    LibraryChoice(language, listOf("English", "Malayalam")) { language = it; preferences.edit().putString("language", it).apply() }
+                } }
                 item { LibrarySettingsCard("Reader") {
-                    Text("Text size, line spacing and dictionary language are available inside each book.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Font, text size, line, paragraph and letter spacing are available inside each book.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } }
             } else {
                 item(span = { GridItemSpan(maxLineSpan) }) {

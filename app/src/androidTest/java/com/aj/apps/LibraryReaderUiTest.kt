@@ -61,6 +61,34 @@ class LibraryReaderUiTest {
         }
     }
 
+    @Test fun typographyUpdatesSelectableNativeText() {
+        val paragraph = JSONObject().put("text", "Typography preview")
+        var expanded by mutableStateOf(false)
+        val serif = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
+        val sans = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        rule.setContent {
+            AJTheme(Appearance.Light) {
+                LibraryParagraph(paragraph, if (expanded) 28f else 19f, if (expanded) 1.8f else 1.4f,
+                    emptyList(), false, if (expanded) sans else serif, if (expanded) 1.2f else 0.4f,
+                    if (expanded) 0.05f else 0f) { _, _, _, _ -> }
+            }
+        }
+        var initialHeight = 0
+        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Typography preview"))
+            .check { view, _ -> initialHeight = view.height; assertEquals(serif, (view as android.widget.TextView).typeface) }
+        rule.runOnIdle { expanded = true }
+        rule.waitForIdle()
+        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Typography preview"))
+            .check { view, _ ->
+                val text = view as android.widget.TextView
+                assertEquals(sans, text.typeface)
+                assertEquals(0.05f, text.letterSpacing, 0.001f)
+                assertEquals(1.8f, text.lineSpacingMultiplier, 0.001f)
+                org.junit.Assert.assertTrue(text.height > initialHeight)
+                org.junit.Assert.assertTrue(text.text is android.text.Spannable)
+            }
+    }
+
     @Test fun embeddedIllustrationRendersWithInitializedSampleSize() {
         val bitmap = Bitmap.createBitmap(64, 96, Bitmap.Config.ARGB_8888)
         val bytes = ByteArrayOutputStream()
@@ -146,6 +174,10 @@ class LibraryReaderUiTest {
             org.junit.Assert.assertEquals(1, annotationActions)
             rule.onNodeWithContentDescription("Reading settings").performClick()
             rule.onNodeWithText("Line spacing").assertExists()
+            rule.onNodeWithText("Reading font").assertExists()
+            rule.onNodeWithText("Paragraph spacing").assertExists()
+            rule.onNodeWithText("Letter spacing").assertExists()
+            rule.onNodeWithText("Dictionary language").assertDoesNotExist()
             androidx.test.espresso.Espresso.pressBack()
             rule.onNodeWithText("Line spacing").assertDoesNotExist()
             rule.onNodeWithText("2 / 3").performClick()

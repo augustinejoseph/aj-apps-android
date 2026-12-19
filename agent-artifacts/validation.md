@@ -174,3 +174,11 @@ Final debug APK: **19,128,688 bytes**, SHA-256 `2217c3af0fc9f007bcf95e779181ad81
 - Related aj-library extractor changes pass Python discovery: **26 discovered, 17 executed, 9 database-dependent skips**; Black and whitespace checks pass. Reflowed outline URIs resolve globally; exact top-of-continuation chapter headers are omitted while original passage IDs and body text remain stable. The extractor has **not been deployed** and existing books have **not been re-extracted**. Android suppresses cached duplicate headings immediately; existing incorrect source chapter metadata needs deployment/re-extraction.
 
 Final installed debug APK: **19,144,517 bytes**, SHA-256 `f7b8b6d6e112a9c3db4cea02b145e24e2761307f602a6f66def45148bf2ef313`; package `com.aj.apps.dev`, **0.6.0/code4**. Release APK was not rebuilt.
+
+## Reader typography and dictionary settings — 2026-12-19
+
+- Added persistent reading font, paragraph spacing (0.4–1.2 em) and letter spacing (0–0.05 em), alongside the existing size/line controls. Native selectable text updates immediately. Original PDF pages retain their layout.
+- Bundled the seven TTF families already shipped by aj-library, with their OFL licenses, plus Android system serif/sans. Web-only OpenDyslexic WOFF2 and platform-dependent Georgia/Palatino were not added. Font assets add about 8.1 MiB before APK compression.
+- Moved dictionary language to Library Settings, retaining the existing library-reader language preference and lookup fallback behavior.
+- Offline JDK 17 assembleDebug, testDebugUnitTest (18 passed), lintDebug and assembleDebugAndroidTest passed. Added UI coverage for native typography updates, absence of dictionary language in the reader sheet, and its presence in app settings. Instrumentation compiled only; no device tests, installation or visual acceptance performed in this change.
+- Extraction pipeline unchanged: EPUB/MOBI reading uses extracted sections; original PDF rendering still depends on section navigation.

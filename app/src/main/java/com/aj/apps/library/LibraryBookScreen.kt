@@ -52,7 +52,14 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
     var original by rememberSaveable { mutableStateOf(true) }
     var font by rememberSaveable { mutableFloatStateOf(preferences.getFloat("font", 19f).coerceIn(14f, 32f)) }
     var spacing by rememberSaveable { mutableFloatStateOf(preferences.getFloat("spacing", 1.5f).coerceIn(1f, 2f)) }
-    var language by rememberSaveable { mutableStateOf(preferences.getString("language", "English") ?: "English") }
+    val language = preferences.getString("language", "English") ?: "English"
+    var readingFont by rememberSaveable { mutableStateOf(preferences.getString("reading-font", "System serif") ?: "System serif") }
+    var paragraphSpacing by rememberSaveable { mutableFloatStateOf(preferences.getFloat("paragraph-spacing", 0.8f).coerceIn(0.4f, 1.2f)) }
+    var letterSpacing by rememberSaveable { mutableFloatStateOf(preferences.getFloat("letter-spacing", 0f).coerceIn(0f, 0.05f)) }
+    val typeface = remember(readingFont) {
+        if (readingFont in libraryReadingFonts && !readingFont.startsWith("System ")) android.graphics.Typeface.createFromAsset(context.assets, "fonts/$readingFont.ttf")
+        else android.graphics.Typeface.create(if (readingFont == "System sans") "sans-serif" else "serif", android.graphics.Typeface.NORMAL)
+    }
     var noteDraft by rememberSaveable { mutableStateOf<String?>(null) }
     var noteText by rememberSaveable { mutableStateOf("") }
     var selectedPassage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -251,7 +258,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
             onPrevious = { if (!busy && page > 0) navigate(page - 1) },
             onNext = { if (!busy && page < sections.lastIndex) navigate(page + 1) },
             onToggle = { fullscreen = !fullscreen },
-        ), state = listState, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ), state = listState, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(if (tab == "Read") 0.dp else 12.dp)) {
             if (tab != "Read") item { Text(book!!.text("title"), style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif)) }
             when (tab) {
                 "Read" -> {
@@ -288,7 +295,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                             if (original && book!!.text("format") == "pdf") item { Text("Save offline to view the original PDF layout. Extracted text is available below.") }
                             val paragraphs = libraryReaderParagraphs(sections, page).filter { readerSearch.isBlank() || it.text("text").contains(readerSearch, true) }
                             items(paragraphs, key = { it.text("id") }) { paragraph ->
-                                LibraryParagraph(paragraph, font, spacing, annotations.filter { it.text("version") == "original" && it.text("target") == paragraph.text("id") }, focus == paragraph.text("id")) { kind, start, end, text ->
+                                LibraryParagraph(paragraph, font, spacing, annotations.filter { it.text("version") == "original" && it.text("target") == paragraph.text("id") }, focus == paragraph.text("id"), typeface, paragraphSpacing, letterSpacing) { kind, start, end, text ->
                                     when (kind) {
                                         "define", "selection" -> selectedPassage = JSONObject().put("target", paragraph.text("id")).put("start", start).put("end", end).put("text", text).toString()
                                         "highlight" -> annotate(kind, paragraph.text("id"), "original", JSONObject().put("start", start).put("end", end).put("text", text).toString())
@@ -437,11 +444,15 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                     Text("Text size"); Text("${font.toInt()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Slider(font, { font = it; preferences.edit().putFloat("font", it).apply() }, valueRange = 14f..32f)
+                Text("Reading font")
+                LibraryChoice(readingFont, libraryReadingFonts) { readingFont = it; preferences.edit().putString("reading-font", it).apply() }
                 Text("Line spacing")
                 Slider(spacing, { spacing = it; preferences.edit().putFloat("spacing", it).apply() }, valueRange = 1f..2f)
+                Text("Paragraph spacing")
+                Slider(paragraphSpacing, { paragraphSpacing = it; preferences.edit().putFloat("paragraph-spacing", it).apply() }, valueRange = 0.4f..1.2f, steps = 1)
+                Text("Letter spacing")
+                Slider(letterSpacing, { letterSpacing = it; preferences.edit().putFloat("letter-spacing", it).apply() }, valueRange = 0f..0.05f, steps = 1)
             }
-            Text("Dictionary language", style = MaterialTheme.typography.labelLarge)
-            LibraryChoice(language, listOf("English", "Malayalam")) { language = it; preferences.edit().putString("language", it).apply() }
         }
     }
     if (toc) ModalBottomSheet(onDismissRequest = { toc = false }) {

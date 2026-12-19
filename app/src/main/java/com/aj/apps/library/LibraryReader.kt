@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.aj.apps.shared.LoadingState
 import kotlinx.coroutines.Dispatchers
@@ -64,8 +65,12 @@ internal class LibrarySelectionTextView(context: android.content.Context) : Text
     override fun onDetachedFromWindow() { removeCallbacks(deliver); super.onDetachedFromWindow() }
 }
 
+internal val libraryReadingFonts = listOf("Literata", "Libre Baskerville", "Alice", "Comfortaa", "Merriweather", "Noto Serif", "Roboto", "System serif", "System sans")
+
 @Composable
 fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, annotations: List<JSONObject>, focused: Boolean,
+                     typeface: android.graphics.Typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL),
+                     paragraphSpacing: Float = 0.8f, letterSpacing: Float = 0f,
                      onSelection: (String, Int, Int, String) -> Unit) {
     val text = paragraph.text("text")
     val ink = MaterialTheme.colorScheme.onSurface.toArgb()
@@ -92,7 +97,6 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
         LibrarySelectionTextView(context).apply {
             setTextIsSelectable(true)
             includeFontPadding = false
-            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
             customSelectionActionModeCallback = object : ActionMode.Callback {
                 override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                     selectionMode = mode
@@ -112,7 +116,7 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
                 }
             }
         }
-    }, modifier = Modifier.fillMaxWidth(), update = { view ->
+    }, modifier = Modifier.fillMaxWidth().padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { (fontSize * paragraphSpacing).sp.toDp() }), update = { view ->
         view.selectionReady = { start, end, selected -> currentAction("selection", start, end, selected) }
         val styled = SpannableString(text)
         if (focused) styled.setSpan(BackgroundColorSpan(highlight), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -126,6 +130,7 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
         if (view.text.toString() != text || view.tag != styled.toString() + annotations.toString() + focused) {
             view.text = styled; view.tag = styled.toString() + annotations.toString() + focused
         }
+        view.typeface = typeface; view.letterSpacing = letterSpacing
         view.textSize = fontSize; view.setTextColor(ink); view.setLineSpacing(0f, spacing)
     })
 }
