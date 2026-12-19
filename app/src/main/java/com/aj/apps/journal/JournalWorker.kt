@@ -1,5 +1,6 @@
 package com.aj.apps.journal
 
+import com.aj.apps.shared.NativeCredentials
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters

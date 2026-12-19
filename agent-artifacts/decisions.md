@@ -32,3 +32,8 @@
 ## Production Journal UI — 2026-12-17
 
 Approved scope: finish Journal; mark Notes, Health and Library unavailable. Version 0.5.0 opens the functional Journal activity directly, removes sample content and Compose previews, and uses real startup/account/sync/photo loading and empty/error states. Google sign-in uses the existing secure browser flow with progress and a verified callback to the launcher. Appearance/sign-out live in Your AJ apps. Existing local databases/files are retained. Only Journal needs the already-authored native authorization migration; no other app backend or database is changed. Backend deployment and live/hardware acceptance remain separate pending gates.
+
+
+## Library integration — 2026-12-18
+
+The user authorized all Library work and confirmed `https://library.ajoseph.dev` as the existing backend. Reuse Journal's Google browser authorization and PKCE/device-code design, with Library-local grant/device tables and credentials; preserve the existing Library identity and domain handlers. Browser cookie/origin guards remain intact. Android uses shared chrome, appearance, sign-in and parameterized encrypted credentials. Original PDFs use Android PdfRenderer; normalized EPUB/MOBI use native text/images, preserving the no-WebView direction. The existing direct-to-R2 contract retries complete originals by hash; no new byte-range upload service or AI backend is introduced. Large content is stored as atomic private files, while Room transactions own reading mutations/outbox records. JVM-only org.json enables meaningful reducer tests without a connected Android device and adds no production dependency. No production writes/deployment or device acceptance is claimed.

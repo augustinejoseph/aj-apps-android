@@ -1,4 +1,4 @@
-package com.aj.apps.journal
+package com.aj.apps.shared
 
 import android.app.UiModeManager
 import android.graphics.Color
@@ -20,7 +20,7 @@ import com.aj.apps.shared.*
 import kotlinx.coroutines.flow.catch
 
 @Composable
-fun JournalTheme(content: @Composable (Appearance) -> Unit) {
+fun AppTheme(content: @Composable (Appearance) -> Unit) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
     var attempt by remember { mutableIntStateOf(0) }

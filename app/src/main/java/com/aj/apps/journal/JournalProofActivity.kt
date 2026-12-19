@@ -1,5 +1,7 @@
 package com.aj.apps.journal
 
+import com.aj.apps.shared.AppTheme
+import com.aj.apps.shared.NativeCredentials
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -53,7 +55,7 @@ class JournalProofActivity : ComponentActivity() {
                     startCapture { permissionError = it }
                 } else permissionError = "Microphone access was denied. You can grant it in Android app settings. Saved recordings are unchanged."
             }
-            JournalTheme {
+            AppTheme {
                 Surface(Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.safeDrawingPadding(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item { TextButton(onClick = { finish() }) { Text("Back to Journal") } }

@@ -1,4 +1,4 @@
-package com.aj.apps.journal
+package com.aj.apps.shared
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -14,15 +14,15 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class NativeCredentials(context: Context) {
-    private val preferences = context.getSharedPreferences("journal-credentials", Context.MODE_PRIVATE)
+class NativeCredentials(context: Context, private val module: String = "journal") {
+    private val preferences = context.getSharedPreferences("$module-credentials", Context.MODE_PRIVATE)
     data class Account(val server: String, val email: String, val accountId: String, val token: String, val expiresAt: String = "") {
         val scope: String get() = hash("$server|$accountId")
     }
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        return (store.getKey("journal-device", null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder("journal-device", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        return (store.getKey("$module-device", null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder("$module-device", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
@@ -40,7 +40,7 @@ class NativeCredentials(context: Context) {
     }
     fun account(): Account? = read("account")?.let { Account(it.getString("server"), it.getString("email"), it.getString("accountId"), it.getString("token"), it.optString("expiresAt")) }
     fun save(server: String, result: JSONObject) {
-        require(result.getString("audience") == "aj-journal")
+        require(result.getString("audience") == "aj-$module")
         write("account", JSONObject().put("server", server).put("email", result.getString("email")).put("accountId", result.getString("accountId")).put("token", result.getString("token")).put("expiresAt", result.getString("expiresAt")))
         preferences.edit().remove("pending").commit()
     }

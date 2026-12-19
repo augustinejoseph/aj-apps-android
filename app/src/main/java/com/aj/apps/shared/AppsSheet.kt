@@ -20,7 +20,7 @@ import com.aj.apps.AppModule
 @Composable
 fun AppsSheet(selected: AppModule, appearance: Appearance, onSelect: (AppModule) -> Unit,
               onAppearance: (Appearance) -> Unit, onDismiss: () -> Unit,
-              accountEmail: String? = null, onSignOut: () -> Unit = {}) {
+              accountEmail: String? = null, onSignOut: () -> Unit = {}, accountModule: String = "Journal") {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
             Text("Your AJ apps", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
@@ -47,7 +47,7 @@ fun AppsSheet(selected: AppModule, appearance: Appearance, onSelect: (AppModule)
             if (accountEmail != null) {
                 HorizontalDivider(Modifier.padding(vertical = 16.dp))
                 Text(accountEmail, style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = onSignOut) { Text("Sign out of Journal") }
+                TextButton(onClick = onSignOut) { Text("Sign out of $accountModule") }
             }
         }
     }

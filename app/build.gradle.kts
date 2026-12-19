@@ -7,7 +7,7 @@ android {
     namespace = "com.aj.apps"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
-    defaultConfig { applicationId = "com.aj.apps"; minSdk = 26; targetSdk = 36; versionCode = 3; versionName = "0.5.0"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; javaCompileOptions { annotationProcessorOptions { arguments["room.schemaLocation"] = "$projectDir/schemas" } } }
+    defaultConfig { applicationId = "com.aj.apps"; minSdk = 26; targetSdk = 36; versionCode = 4; versionName = "0.6.0"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; javaCompileOptions { annotationProcessorOptions { arguments["room.schemaLocation"] = "$projectDir/schemas" } } }
     buildTypes {
         debug { applicationIdSuffix = ".dev"; resValue("string", "app_name", "AJ Apps Dev") }
         release { isMinifyEnabled = false; resValue("string", "app_name", "AJ Apps") }
@@ -29,6 +29,7 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.core:core-splashscreen:1.0.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.7.0")

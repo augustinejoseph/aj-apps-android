@@ -17,8 +17,8 @@ class AppearanceTest {
         assertEquals(Appearance.System, Appearance.restore("future"))
         Appearance.entries.forEach { assertEquals(it, Appearance.restore(it.name)) }
     }
-    @Test fun onlyJournalIsAvailableUntilOtherBackendsAreIntegrated() {
+    @Test fun journalAndLibraryAreAvailable() {
         assertEquals(4, AppModule.entries.size)
-        assertEquals(listOf(AppModule.Journal), AppModule.entries.filter { it.available })
+        assertEquals(listOf(AppModule.Journal, AppModule.Library), AppModule.entries.filter { it.available })
     }
 }

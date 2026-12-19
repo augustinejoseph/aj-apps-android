@@ -1,7 +1,7 @@
 package com.aj.apps
 
+import com.aj.apps.shared.NativeCredentials
 import com.aj.apps.journal.PcmWave
-import com.aj.apps.journal.NativeCredentials
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File

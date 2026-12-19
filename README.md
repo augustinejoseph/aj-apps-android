@@ -1,10 +1,10 @@
 # AJ Apps Android
 
-Native Compose app for Journal, Notes, Health and Library. **Journal opens directly with real account data, recording and entry workflows. Notes, Health and Library are unavailable until their integrations are built.** No transcription or dependent AI is included in native Journal, as requested.
+Native Compose app for Journal, Notes, Health and Library. **Journal opens directly. Library is implemented under Apps with its own existing account connection, native readers, offline books, annotations, import and AI controls. Notes and Health remain unavailable.** No transcription or dependent AI is included in native Journal, as requested.
 
 Read [agent-artifacts/README.md](agent-artifacts/README.md) for progress and [Journal setup](agent-artifacts/journal-setup.md) for server/device acceptance steps. Journal defaults to `https://journal.ajoseph.dev`; its new server migration and endpoints must be deployed before sign-in/sync works. No production deployment or migration was performed here.
 
-Open in Android Studio with **JDK 17**, sync, then run debug. API 26+, compile/target 36. Version 0.5.0 (code 3) preserves existing appearance preferences and local Journal data.
+Open in Android Studio with **JDK 17**, sync, then run debug. API 26+, compile/target 36. Version 0.6.0 (code 4) preserves existing appearance preferences and local Journal data.
 
 ```sh
 export JAVA_HOME="<path-to-jdk-17>"
@@ -20,4 +20,8 @@ After sign-in, **Write**, **Add photos**, **Take photo**, **Record**, editing, s
 
 Deletion queues permanent server deletion but keeps a local Trash copy. **Restore as new entry** creates new identities and requires media to be on this device. Sign-out offers sync first, retention or explicit local discard and revokes the device connection online. Signing back into the same server/account reveals retained local work; another account cannot read its records, files or queue.
 
-System/Light/Dark appearance and Journal sign-out live in **Your AJ apps**. Notes, Health and Library display unavailable states without fake content. Their backends/databases are unchanged; Journal’s device authorization tables belong only to the existing Journal .edatabase. Future app integrations must use each backend’s own authorization contract.
+System/Light/Dark appearance and Journal sign-out live in **Your AJ apps**. Notes and Health display unavailable states without fake content. Their backends/databases are unchanged; Journal’s device authorization tables belong only to the existing Journal .edatabase. Future app integrations must use each backend’s own authorization contract.
+
+## Library
+
+Open **Apps → Library**. Library uses https://library.ajoseph.dev and Journal’s browser Google/PKCE/code exchange design, with an independent Library device connection. Deploy Library’s native endpoints and additive migration before signing in. Read [Library setup and acceptance](agent-artifacts/library-setup.md) for the implemented flows and the remaining device/live checks. No production deployment/migration or physical Library acceptance is claimed.

@@ -1,4 +1,4 @@
-package com.aj.apps.journal
+package com.aj.apps.shared
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -8,10 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun GoogleSignIn(loading: Boolean, onSignIn: () -> Unit, onHelp: () -> Unit) {
+fun GoogleSignIn(loading: Boolean, onSignIn: () -> Unit, onHelp: () -> Unit, title: String = "Your journal, with you.", description: String = "Sign in to access your entries, photos and recordings.") {
     Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text("Your journal, with you.", style = MaterialTheme.typography.headlineMedium)
-        Text("Sign in to access your entries, photos and recordings.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.headlineMedium)
+        Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(enabled = !loading, onClick = onSignIn, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             if (loading) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)

@@ -3,7 +3,7 @@ package com.aj.apps
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
-import com.aj.apps.journal.NativeCredentials
+import com.aj.apps.shared.NativeCredentials
 import com.aj.apps.shared.Appearance
 import com.aj.apps.shared.AppearanceStore
 import kotlinx.coroutines.runBlocking
@@ -34,7 +34,8 @@ class AppUiTest {
         rule.onNodeWithText("Health is unavailable").assertExists()
         rule.onNodeWithText("Apps").performClick()
         rule.onNodeWithText("Library").performClick()
-        rule.onNodeWithText("Library is unavailable").assertExists()
+        androidx.test.espresso.Espresso.pressBack()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("AJ Health").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Go to Journal").performClick()
         rule.onNodeWithText("AJ Journal").assertExists()
     }

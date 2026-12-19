@@ -104,3 +104,27 @@ Still unverified: physical microphone/locked-screen capture, calls/focus/privacy
 The handoff and implementation plan now mark the requested Journal UI refinement DONE, using the build/device evidence above. Milestones 3 (recording/recovery) and 4 (full live Journal integration) remain open only at their listed unverified gates. Real signed-in reads and automatic photo downloads are now recorded instead of the earlier blanket live-access-pending statement; no production deployment/revision audit is inferred.
 
 Sibling Journal now includes a browser fallback Copy code control. Its focused native/copy tests (22), typecheck and lint passed. Success, denied/missing clipboard handling, exact CSP hashes and privacy headers are covered with synthetic codes. This web change still requires backend deployment; Android was not rebuilt because only handoff documents changed here.
+
+
+## Library integration — 2026-12-18
+
+Android version **0.6.0/code4** implements Library under Apps, using the existing Library backend and the same Google/browser/PKCE/one-time-code design as Journal. Existing Journal preferences, credentials, recording paths and databases are preserved while theme/sign-in/credential components move to `shared/`. Library uses independent account storage and an additive backend migration. See [Library setup](library-setup.md).
+
+Executed local checks:
+
+- Android debug and unsigned release builds, JVM tests, debug lint and instrumentation compilation passed. **13 JVM tests passed**: nine existing tests plus four Library reducer tests covering stale progress after reset, independent versions, note conflicts/bookmark deduplication, replayed conflict receipts and server-compatible timestamps.
+- Android instrumentation covers Library Room account partitioning/transactional outbox, encrypted credential audience isolation and reading-model behavior. **Compiled only; not executed.** Journal UI tests were updated for the shared component imports and Library availability.
+- Library backend typecheck and production webpack build passed. Normal unit run: **91 passed, 17 database tests skipped**. A fresh, isolated PostgreSQL 17 database at `127.0.0.1:55438` applied all migrations including `0008_high_tusk.sql`; the complete run returned **108 passed, none skipped**. Additional SQL checks verified wrong-verifier rejection, single-use consumption/replay rejection and old-token removal on rotation. That temporary database was stopped and removed. No production database was touched.
+- **Seven focused Chrome browser checks passed**: Library intent/copy-code callback, malformed callback rejection, cookie rejection on the native API/debug domain association and four existing PWA checks. The browser callback test found Library's global Referrer-Policy overriding the callback header; the callback route override and HTML meta policy now pass the real production-server check.
+- The broader existing web browser suite was attempted. Four tests passed, two failed and the next test was interrupted before the remaining 64 ran. Failures were selectors in unchanged web UI/tests: `.document-details dl` now matches both token usage and author details; the offline/source-linked test waits for a `Book view` control while the reader is immersive. The interrupted mobile test similarly waited for hidden `Expand sidebar`. The unrelated web reader/tests were not changed to address these failures; the full browser suite is not reported as passing.
+- `adb devices -l` returned **no connected devices**. Library was not installed or exercised on a physical phone. Real Google sign-in, backend deployment/migration, actual R2/Groq/QStash flows, offline/reconnect conflicts and device performance/accessibility remain open acceptance gates.
+- Debug APK signature matches the existing development certificate SHA-256 `42:A8:95:64:13:B8:D6:3D:F7:1D:8A:C9:18:D4:FD:1A:BD:38:57:EC:83:60:24:6E:F7:E4:7F:8A:AF:62:BB:2F`; Library's debug asset association uses that fingerprint. AAPT confirms `com.aj.apps.dev`, version `0.6.0`/`4`, minimum 26 and target 36. Release remains unsigned.
+
+Current artifacts: `app/build/outputs/apk/debug/app-debug.apk`, `app/build/outputs/apk/release/app-release-unsigned.apk`, and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Build output is local; no release key or production deployment was created.
+
+Final Library debug APK: **19,058,967 bytes**, SHA-256 `10d809fcd4daf39afa733d8a51f48d2079a545eec0f83a5d3a8c04942512c1d5`. Final lint: **0 errors, 43 warnings**. Final debug/release/unit/lint/instrumentation-compilation invocation succeeded.
+
+
+## Library installation on S24 — 2026-12-18
+
+User requested installation on the connected phone. ADB identified an authorized Samsung SM-S921B (S24). Replacement installation (`adb install -r`) of the final AJ Apps Dev 0.6.0/code4 APK returned **Success**, without uninstalling or clearing app data. Launching `com.aj.apps.dev/com.aj.apps.library.LibraryActivity` returned **Status: ok**, cold launch TotalTime 671 ms / WaitTime 720 ms (one observation). Library was left open. This establishes installation and activity launch only; real Google login, backend deployment/migration, reading/sync acceptance and instrumentation execution remain unverified.

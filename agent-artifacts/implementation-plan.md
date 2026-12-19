@@ -6,7 +6,7 @@
 4. **SOURCE IMPLEMENTED — LIVE GATE PENDING:** native Journal sessions, Room/outbox, private media, WorkManager, text/photo/audio CRUD, search/tags/date/photo views, offline downloads, conflict copies, delete/restore and native server adapters. Journal UI and physical-device UI acceptance are DONE (2026-12-18), including signed-in reads and automatic photos. Live uploads/retries/offline edits/conflicts/deletion and recovery acceptance remain pending; deployed revision/migration status was not audited. No transcription or dependent AI.
 5. Notes: rich editor, folders/images/versions/summaries, expenses and loans; reuse server financial invariants and conflict copies.
 6. Health: integrate production sync contracts and audited tracking flows; per-feature offline tests.
-7. Library: downloads, reader formats, versioned progress, annotations, import/AI workflows.
+7. **SOURCE IMPLEMENTED — LIVE/DEVICE GATE PENDING:** Library authentication, native readers, downloads, versioned progress, annotations/dictionaries, import/AI controls and durable synchronization. See [Library setup](library-setup.md); backend deployment and physical acceptance remain open.
 8. Release: parity ledger, recovery/auth/account tests, Samsung performance, signed upgrade preservation and installation docs.
 
 Do not add Room tables, service permissions, transcription models or empty workers to the design preview. Add their implementations with the first real integration. Check each milestone against requirements and update validation/decisions before continuing.

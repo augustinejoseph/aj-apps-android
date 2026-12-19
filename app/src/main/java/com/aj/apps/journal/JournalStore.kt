@@ -1,5 +1,6 @@
 package com.aj.apps.journal
 
+import com.aj.apps.shared.NativeCredentials
 import android.content.Context
 import android.net.Uri
 import androidx.room.Room

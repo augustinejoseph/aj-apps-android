@@ -1,5 +1,6 @@
 package com.aj.apps.journal
 
+import com.aj.apps.shared.NativeCredentials
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException

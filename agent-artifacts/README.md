@@ -7,7 +7,7 @@
 - [ ] Milestone 3 — Recording/recovery source is built; physical recording/interruption/recovery and performance acceptance remain open.
 - [ ] Milestone 4 — Journal implementation and UI are complete; remaining live upload/offline/conflict/deletion and recovery acceptance keeps this milestone open.
 
-**The requested Journal home/gallery/editor refinement is DONE**, including installation on the connected Samsung S24 and the applicable UI/EXIF/date/search/viewer checks. This completes that UI work, not the outstanding gates for milestones 3 and 4. Notes, Health and Library are intentionally unavailable; their integration milestones have not started.
+**The requested Journal home/gallery/editor refinement is DONE**, including installation on the connected Samsung S24 and the applicable UI/EXIF/date/search/viewer checks. This completes that UI work, not the outstanding gates for milestones 3 and 4. Notes and Health remain unavailable. Library source integration is implemented; see the Library update below for verification and remaining live/device gates.
 
 ## Current implementation
 
@@ -30,3 +30,11 @@ Milestone 4: end-to-end creation/upload/retry for text/photos/audio; offline edi
 No production deployment or migration was performed by this agent. Signed-in data access on the device establishes a working backend for the tested reads, but the deployed revision/migration state was not audited. The latest browser **Copy code** change requires separate backend deployment; an Android reinstall cannot publish it.
 
 Read [validation](validation.md), [implementation plan](implementation-plan.md), [Journal setup](journal-setup.md), [design system](design-system.md), [architecture](architecture.md), [feature inventory](feature-inventory.md), [requirements](requirements.md), and [decisions](decisions.md). Server authorization/contracts are in [Journal native Android](../../aj-journal/agent-artifacts/native-android.md). Follow the linked loading/feedback guidance for future UI work.
+
+## Library integration — 2026-12-18
+
+Android 0.6.0/code4 implements Library under Apps using the existing Library backend and Journal-style Google device authorization. Shared theme, credentials, sign-in, header, navigation and Apps/account presentation are reused. Library has native PDF/normalized EPUB/MOBI reading, cards/summaries, progress/annotations/dictionaries, account-private downloads, Room/outbox/WorkManager, import/retry/cancel and explicit AI estimate/version controls.
+
+Milestone 7 is **SOURCE IMPLEMENTED — LIVE/DEVICE GATE PENDING**. The backend’s additive migration and routes require normal deployment. No Android device was connected for Library acceptance. See [Library setup](library-setup.md) and the current Library validation entry. Earlier statements about Library being unavailable describe the previous Journal-only release.
+
+Library 0.6.0/code4 was subsequently replacement-installed on the connected S24 at the user's request; installation and direct Library activity launch succeeded. See validation. Functional Library device/live acceptance is still pending.

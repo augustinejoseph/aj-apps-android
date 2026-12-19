@@ -1,5 +1,6 @@
 package com.aj.apps.journal
 
+import com.aj.apps.shared.NativeCredentials
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
@@ -57,6 +58,7 @@ open class JournalActivity : ComponentActivity() {
     }
     private var playbackJob: Job? = null
     private var playbackFile: File? = null
+    private var requestedModule by mutableStateOf<String?>(null)
     private var selected by mutableStateOf<String?>(null)
     private var busy by mutableStateOf(false)
     private var restoring by mutableStateOf(true)
@@ -75,7 +77,8 @@ open class JournalActivity : ComponentActivity() {
         setContent {
             val records by store.records.collectAsStateWithLifecycle()
             val syncStatus by store.status.collectAsStateWithLifecycle()
-            var moduleName by rememberSaveable { mutableStateOf(AppModule.Journal.name) }
+            var moduleName by rememberSaveable { mutableStateOf(intent.getStringExtra("module")?.takeIf { it in listOf("Notes", "Health") } ?: AppModule.Journal.name) }
+            LaunchedEffect(requestedModule) { requestedModule?.let { moduleName = it } }
             val module = AppModule.valueOf(moduleName)
             var apps by rememberSaveable { mutableStateOf(false) }
             var signInHelp by rememberSaveable { mutableStateOf(false) }
@@ -147,9 +150,13 @@ open class JournalActivity : ComponentActivity() {
                     camera.launch(androidx.core.content.FileProvider.getUriForFile(this@JournalActivity, "$packageName.journal.files", file))
                 } catch (e: Exception) { error = "Could not open the camera: ${e.message}" }
             }
-            JournalTheme { appearance ->
+            AppTheme { appearance ->
                 if (apps) AppsSheet(module, appearance,
-                    onSelect = { moduleName = it.name; apps = false },
+                    onSelect = {
+                        if (it == AppModule.Library) startActivity(Intent(this@JournalActivity, com.aj.apps.library.LibraryActivity::class.java))
+                        else moduleName = it.name
+                        apps = false
+                    },
                     onAppearance = { value -> uiScope.launch {
                         try { appearanceStore.set(value) } catch (_: java.io.IOException) { error = "Your appearance preference could not be saved." }
                     } }, onDismiss = { apps = false }, accountEmail = account?.email,
@@ -368,7 +375,7 @@ open class JournalActivity : ComponentActivity() {
         if (code.matches(Regex("[A-Za-z0-9_-]{43}"))) exchange(code, state)
         intent.data = null
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleCallback(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); requestedModule = intent.getStringExtra("module")?.takeIf { it in listOf("Journal", "Notes", "Health") }; handleCallback(intent) }
     private fun play(entry: JSONObject) {
         if (CaptureService.active.value) { error = "Stop recording before playing audio"; return }
         stopPlayback()

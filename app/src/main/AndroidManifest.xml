@@ -13,6 +13,20 @@
         </provider>
         <service android:name=".journal.CaptureService" android:exported="false" android:foregroundServiceType="microphone"/>
         <activity android:name=".journal.JournalProofActivity" android:configChanges="uiMode" android:exported="false"/>
+        <activity android:name=".library.LibraryActivity" android:launchMode="singleTask" android:configChanges="uiMode" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="ajlibrary" android:host="library" android:path="/native/callback"/>
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="library.ajoseph.dev" android:path="/native/callback"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".MainActivity" android:launchMode="singleTask" android:configChanges="uiMode" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
