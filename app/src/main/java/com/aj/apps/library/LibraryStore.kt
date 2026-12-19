@@ -14,7 +14,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-class LibraryStore private constructor(private val context: Context) {
+class LibraryStore private constructor(internal val context: Context) {
     val database = Room.databaseBuilder(context, LibraryDatabase::class.java, "library.db").build()
     val dao = database.library()
     val credentials = NativeCredentials(context, "library")
@@ -28,11 +28,10 @@ class LibraryStore private constructor(private val context: Context) {
     fun account() = checkNotNull(credentials.account()) { "Sign in to Library first" }
     fun refresh() {
         val owner = credentials.account()?.scope
-        books.value = if (owner == null) emptyList() else dao.records(owner).filter { it.id.startsWith("book:") }.map { row ->
+        books.value = if (owner == null) emptyList() else dao.records(owner).filter { it.id.startsWith("book:") || it.id.startsWith("local-book:") && JSONObject(it.json).text("remoteId").isBlank() }.map { row ->
             val book = JSONObject(row.json); val id = book.getString("id")
             book.put("state", state(owner, id))
-            val marker = read(owner, "offline:$id")?.let(::JSONObject)
-            book.put("_offline", marker != null && marker.text("sourceVersion") == book.text("sourceVersion") && marker.text("cardsVersion") == book.text("activeVersion") && original(owner, id).isFile)
+            book.put("_offline", if (book.text("format") == "mobi") converted(owner, id).isFile else original(owner, id).isFile)
         }.sortedByDescending { it.text("createdAt") }
         operations.value = if (owner == null) emptyList() else dao.operations(owner)
         serverResume.value = owner?.let { read(it, "resume") }
@@ -62,6 +61,15 @@ class LibraryStore private constructor(private val context: Context) {
         refresh()
         val version = target.getString("version")
         val key = "$owner:$id:${book.text("sourceVersion")}:$version"
+        if (version == "file") {
+            val converted = book.text("format") == "mobi"
+            val file = if (converted) converted(owner, id) else original(owner, id)
+            if (!file.isFile) {
+                val url = http.json("GET", "books/$id/file" + if (converted) "?kind=converted" else "").getString("url")
+                http.download(url, file, if (converted) 104857600 else book.getLong("size"), if (converted) null else book.getLong("size"), if (converted) null else book.text("hash"))
+            }
+            warmedResume = key; refresh(); return
+        }
         if (warmedResume == key && asset(owner, "source:$id").isFile && (version == "original" || asset(owner, "cards:$id:$version").isFile)) return
         if (book.text("sourceVersion").isNotBlank() && read(owner, "source:$id")?.let(::JSONObject)?.text("version") != book.text("sourceVersion")) {
             write(owner, "source:$id", http.json("GET", "books/$id/source"))
@@ -93,9 +101,12 @@ class LibraryStore private constructor(private val context: Context) {
         read(owner, "book:$id")?.let(::JSONObject)?.text("activeVersion")?.takeIf { it.isNotBlank() }?.let { android.util.AtomicFile(asset(owner, "cards:$id:$it")).delete() }
     }
     fun directory(owner: String) = File(context.filesDir, "library/$owner").apply { check(isDirectory || mkdirs()) { "Cannot open Library storage" } }
+    fun remoteId(owner: String, id: String): String = read(owner, "local-book:$id")?.let(::JSONObject)?.text("remoteId")?.takeIf { it.isNotBlank() } ?: id
+    fun book(owner: String, id: String): JSONObject? = read(owner, "book:${remoteId(owner, id)}")?.let(::JSONObject)
+        ?: read(owner, "local-book:$id")?.let(::JSONObject)
     fun original(owner: String, id: String): File { UUID.fromString(id); return File(directory(owner), "$id.original") }
     fun converted(owner: String, id: String): File { UUID.fromString(id); return File(directory(owner), "$id.epub") }
-    fun state(owner: String, id: String) = read(owner, "state:$id")?.let(::JSONObject) ?: emptyReadingState()
+    fun state(owner: String, id: String) = read(owner, "state:${remoteId(owner, id)}")?.let(::JSONObject) ?: emptyReadingState()
     fun queue(kind: String, book: String, value: JSONObject) {
         val owner = account().scope
         database.runInTransaction {
@@ -113,6 +124,11 @@ class LibraryStore private constructor(private val context: Context) {
     }
     fun mutate(book: String, mutation: JSONObject) {
         val owner = account().scope
+        saveMutation(owner, book, mutation)
+        refresh(); enqueue(owner, refresh = false)
+    }
+    internal fun saveMutation(owner: String, id: String, mutation: JSONObject) {
+        val book = remoteId(owner, id)
         require(mutation.text("version").length <= 100) { "Invalid reading version" }
         if (mutation.text("kind") != "progress") {
             require(mutation.text("text").length <= 20000) { "Notes and highlights must be at most 20,000 characters" }
@@ -121,10 +137,9 @@ class LibraryStore private constructor(private val context: Context) {
         database.runInTransaction {
             write(owner, "state:$book", LibraryModel.apply(state(owner, book), mutation))
             dao.queue(LibraryDatabase.Operation().apply {
-                this.owner = owner; id = mutation.getString("id"); this.book = book; kind = "mutation"; json = mutation.toString(); created = System.currentTimeMillis()
+                this.owner = owner; this.id = mutation.getString("id"); this.book = book; kind = "mutation"; json = mutation.toString(); created = System.currentTimeMillis()
             })
         }
-        refresh(); enqueue(owner, refresh = false)
     }
     fun pendingMetadata(owner: String, id: String, book: JSONObject): JSONObject {
         dao.operations(owner).filter { it.kind == "command" && it.book == id }.forEach { operation ->
@@ -144,40 +159,120 @@ class LibraryStore private constructor(private val context: Context) {
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         } ?: error("Could not read the selected file name")
-        require(name.substringAfterLast('.').lowercase() in listOf("pdf", "epub", "mobi")) { "Choose a PDF, EPUB or MOBI book" }
+        stageImport(owner, name) { context.contentResolver.openInputStream(uri) ?: error("Cannot open book") }
+        refresh(); enqueue(owner, refresh = false)
+    }
+    private val importLock = Any()
+    internal fun stageImport(owner: String, name: String, expectedHash: String? = null, input: () -> java.io.InputStream): String = synchronized(importLock) {
+        val format = name.substringAfterLast('.').lowercase(java.util.Locale.ROOT)
+        require(format in listOf("pdf", "epub", "mobi")) { "Choose a PDF, EPUB or MOBI book" }
         val id = UUID.randomUUID().toString()
-        val file = File(directory(owner), "$id.upload")
+        val file = File(directory(owner), "$id.original")
         val part = File(file.path + ".part")
-        val digest = MessageDigest.getInstance("SHA-256")
         try {
             require(directory(owner).usableSpace > 108_003_328) { "Free at least 103 MiB before importing" }
+            val digest = MessageDigest.getInstance("SHA-256")
             var size = 0L
-            context.contentResolver.openInputStream(uri)!!.use { input -> part.outputStream().use { output ->
+            input().use { source -> part.outputStream().use { output ->
                 val bytes = ByteArray(65536)
                 while (true) {
-                    val count = input.read(bytes); if (count < 0) break
+                    val count = source.read(bytes); if (count < 0) break
                     size += count; require(size <= 104857600) { "Books must be at most 100 MiB" }
                     output.write(bytes, 0, count); digest.update(bytes, 0, count)
                 }; output.fd.sync()
             } }
-            require(size > 0) { "This file is empty" }; check(part.renameTo(file))
-            val body = JSONObject().put("name", name).put("size", size).put("hash", digest.digest().joinToString("") { "%02x".format(it) }).put("file", file.name)
-            queue("import", "", body)
+            require(size > 0) { "This file is empty" }
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!expectedHash.isNullOrBlank() && hash != expectedHash) throw ChangedEdition()
+            val existing = dao.records(owner).firstOrNull {
+                (it.id.startsWith("book:") || it.id.startsWith("local-book:")) && JSONObject(it.json).text("hash") == hash
+            }
+            if (existing != null) {
+                val book = JSONObject(existing.json)
+                // A rediscovered original makes an existing server book available without extraction/download.
+                val destination = original(owner, book.text("id"))
+                if (!destination.isFile) check(part.renameTo(destination)) { "Cannot save original" }
+                return@synchronized book.text("id")
+            }
+            var title = name.substringBeforeLast('.'); var author = ""
+            if (format == "epub") LibraryEpub(part).use { epub -> title = epub.title.ifBlank { title }; author = epub.author }
+            if (format == "pdf") android.os.ParcelFileDescriptor.open(part, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                android.graphics.pdf.PdfRenderer(descriptor).use { require(it.pageCount in 1..5000) { "PDF must have 1–5000 pages" } }
+            }
+            if (format == "mobi") java.io.RandomAccessFile(part, "r").use {
+                require(it.length() >= 78) { "Invalid MOBI file" }; it.seek(60)
+                val signature = ByteArray(8); it.readFully(signature)
+                require(String(signature, Charsets.US_ASCII) in listOf("BOOKMOBI", "TEXtREAd")) { "Invalid MOBI file" }
+            }
+            check(part.renameTo(file)) { "Could not save book" }
+            val book = JSONObject().put("id", id).put("title", title).put("author", author)
+                .put("format", format).put("size", size).put("hash", hash).put("_local", true).put("status", "Waiting to upload")
+                .put("createdAt", java.time.Instant.now().toString()).put("categories", JSONArray())
+            val body = JSONObject().put("name", name).put("size", size).put("hash", hash).put("file", file.name).put("localId", id)
+            database.runInTransaction {
+                write(owner, "local-book:$id", book)
+                dao.queue(LibraryDatabase.Operation().apply {
+                    this.owner = owner; this.id = UUID.randomUUID().toString(); this.book = id; kind = "import"; json = body.toString(); created = System.currentTimeMillis()
+                })
+            }
+            id
         } catch (e: Exception) {
-            // Scheduling can fail after the outbox commits; its staged original must survive.
-            val queued = runCatching { dao.operations(owner).any { it.kind == "import" && JSONObject(it.json).text("file") == file.name } }.getOrDefault(true)
-            if (!queued) file.delete()
+            if (read(owner, "local-book:$id") == null) file.delete()
             throw e
+        } finally { part.delete() }
+    }
+    internal fun completeImport(owner: String, localId: String, remote: JSONObject) {
+        val id = remote.getString("id")
+        if (localId.isNotBlank() && id != localId) {
+            val source = original(owner, localId); val destination = original(owner, id)
+            if (!destination.isFile) {
+                // Hard links keep an open local reader valid without storing a second original.
+                try { android.system.Os.link(source.path, destination.path) }
+                catch (_: android.system.ErrnoException) {
+                    val part = File(destination.path + ".part")
+                    try {
+                        source.inputStream().use { input -> part.outputStream().use { output -> input.copyTo(output); output.fd.sync() } }
+                        check(part.renameTo(destination)) { "Cannot retain uploaded original" }
+                    } finally { part.delete() }
+                }
+            }
         }
-        finally { part.delete() }
+        database.runInTransaction {
+            if (localId.isNotBlank()) {
+                val local = read(owner, "local-book:$localId")?.let(::JSONObject) ?: error("Local book is missing")
+                local.put("remoteId", id); write(owner, "local-book:$localId", local)
+                dao.operations(owner).filter { it.kind == "mutation" && it.book == localId }.forEach { operation ->
+                    operation.book = id; dao.queue(operation)
+                }
+            }
+            write(owner, "book:$id", pendingMetadata(owner, id, remote))
+            var state = remote.optJSONObject("state") ?: emptyReadingState()
+            dao.operations(owner).filter { it.kind == "mutation" && it.book == id }.forEach { state = LibraryModel.apply(state, JSONObject(it.json)) }
+            write(owner, "state:$id", state)
+        }
     }
     fun cancelOperation(id: String) {
         val owner = account().scope
         val operation = dao.operations(owner).firstOrNull { it.id == id } ?: return
         require(operation.kind != "mutation") { "Saved reading changes are retained until they sync" }
         dao.acknowledge(owner, id)
-        if (operation.kind == "import") File(directory(owner), JSONObject(operation.json).getString("file")).delete()
+        if (operation.kind == "import") {
+            val body = JSONObject(operation.json)
+            if (body.text("localId").isBlank()) File(directory(owner), body.getString("file")).delete()
+            else read(owner, "local-book:${body.text("localId")}")?.let(::JSONObject)?.let {
+                write(owner, "local-book:${body.text("localId")}", it.put("status", "Local only"))
+            }
+        }
         refresh(); enqueue(owner)
+    }
+    fun uploadLocal(id: String) {
+        val owner = account().scope
+        val book = read(owner, "local-book:$id")?.let(::JSONObject) ?: return
+        if (book.text("remoteId").isNotBlank() || dao.operations(owner).any { it.kind == "import" && it.book == id }) return
+        val body = JSONObject().put("name", book.text("title") + "." + book.text("format")).put("size", book.getLong("size"))
+            .put("hash", book.text("hash")).put("file", "$id.original").put("localId", id)
+        queue("import", id, body)
+        write(owner, "local-book:$id", book.put("status", "Waiting to upload")); refresh()
     }
     fun retry() {
         val owner = account().scope
@@ -189,6 +284,12 @@ class LibraryStore private constructor(private val context: Context) {
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).addTag("library:$owner").build()
         WorkManager.getInstance(context).enqueueUniqueWork("library:$owner", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        if (LibraryFolder(this).config(owner).optBoolean("wifiOnly", true) && dao.operations(owner).any { it.kind == "import" && it.error.isBlank() }) {
+            val upload = OneTimeWorkRequestBuilder<LibraryWorker>().setInputData(workDataOf("owner" to owner, "refresh" to false))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).addTag("library:$owner").build()
+            WorkManager.getInstance(context).enqueueUniqueWork("library-upload:$owner", ExistingWorkPolicy.KEEP, upload)
+        }
     }
     fun discard(owner: String) {
         check(directory(owner).deleteRecursively()) { "Could not remove downloaded Library files" }

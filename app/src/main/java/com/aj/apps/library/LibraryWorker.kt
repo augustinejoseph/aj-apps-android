@@ -32,18 +32,22 @@ class LibraryWorker(context: Context, parameters: WorkerParameters) : CoroutineW
             }
             for (operation in store.dao.operations(owner)) {
                 if (operation.error.isNotBlank()) continue
+                if (operation.kind == "import" && LibraryFolder(store).config(owner).optBoolean("wifiOnly", true) &&
+                    (applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered) continue
                 current(); ensureActive()
                 val body = JSONObject(operation.json)
                 try {
                     store.status.value = when (operation.kind) { "import" -> "Uploading book"; "download" -> "Saving book offline"; else -> "Syncing saved changes" }
                     when (operation.kind) {
                         "mutation" -> {
-                            val remote = http.json("POST", "books/${operation.book}/sync", JSONArray().put(body))
+                            val target = store.remoteId(owner, operation.book)
+                            if (store.read(owner, "local-book:$target")?.let(::JSONObject)?.text("remoteId")?.isBlank() == true) continue
+                            val remote = http.json("POST", "books/$target/sync", JSONArray().put(body))
                             store.database.runInTransaction {
                                 store.dao.acknowledge(owner, operation.id)
                                 var merged = remote
-                                store.dao.operations(owner).filter { it.kind == "mutation" && it.book == operation.book }.forEach { merged = LibraryModel.apply(merged, JSONObject(it.json)) }
-                                store.write(owner, "state:${operation.book}", merged)
+                                store.dao.operations(owner).filter { it.kind == "mutation" && store.remoteId(owner, it.book) == target }.forEach { merged = LibraryModel.apply(merged, JSONObject(it.json)) }
+                                store.write(owner, "state:${store.remoteId(owner, operation.book)}", merged)
                             }
                         }
                         "import" -> {
@@ -55,15 +59,14 @@ class LibraryWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                                 http.upload(response.getString("uploadUrl"), file, response.getString("mime")); current()
                                 http.json("POST", "books/$id/finalize", JSONObject())
                             }
-                            store.write(owner, "book:$id", store.pendingMetadata(owner, id, book))
+                            store.completeImport(owner, body.text("localId"), book)
                             // Keep the upload file until the queue receipt commits; a retry deduplicates by hash.
                             store.dao.acknowledge(owner, operation.id)
-                            if (!store.original(owner, id).isFile) check(file.renameTo(store.original(owner, id))) else file.delete()
+                            if (body.text("localId").isBlank()) { if (!store.original(owner, id).isFile) check(file.renameTo(store.original(owner, id))) else file.delete() }
                         }
                         "download" -> {
                             val book = http.json("GET", "books/${operation.book}")
                             val id = operation.book
-                            val source = http.json("GET", "books/$id/source")
                             if (!store.original(owner, id).isFile) {
                                 val url = http.json("GET", "books/$id/file").getString("url")
                                 http.download(url, store.original(owner, id), book.getLong("size"), book.getLong("size"), book.getString("hash"))
@@ -72,11 +75,12 @@ class LibraryWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                                 val url = http.json("GET", "books/$id/file?kind=converted").getString("url")
                                 http.download(url, store.converted(owner, id), 104857600)
                             }
+                            val source = if (book.text("sourceVersion").isNotBlank()) http.json("GET", "books/$id/source") else null
                             val version = book.text("activeVersion")
                             if (version.isNotEmpty()) store.write(owner, "cards:$id:$version", http.call("GET", "books/$id/runs/$version/cards"))
-                            store.write(owner, "source:$id", source)
+                            if (source != null) store.write(owner, "source:$id", source)
                             store.write(owner, "book:$id", store.pendingMetadata(owner, id, book))
-                            store.write(owner, "offline:$id", JSONObject().put("sourceVersion", source.text("version")).put("cardsVersion", version))
+                            store.write(owner, "offline:$id", JSONObject().put("sourceVersion", source?.text("version") ?: "").put("cardsVersion", version))
                         }
                         "command" -> {
                             try { http.call(body.getString("method"), body.getString("path"), body.getJSONObject("body")) }
@@ -89,6 +93,7 @@ class LibraryWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                                     store.dao.records(owner).filter { it.id.startsWith("cards:${operation.book}:") }.forEach { store.dao.remove(owner, it.id) }
                                 }
                                 store.original(owner, operation.book).delete(); store.converted(owner, operation.book).delete()
+                                store.dao.records(owner).filter { it.id.startsWith("local-book:") && JSONObject(it.json).text("remoteId") == operation.book }.forEach { store.dao.remove(owner, it.id) }
                             }
                         }
                     }

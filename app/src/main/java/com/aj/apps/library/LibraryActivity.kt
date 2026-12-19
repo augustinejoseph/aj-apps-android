@@ -42,6 +42,9 @@ class LibraryActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { action { store.import(it) } }
     }
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) action { LibraryFolder(store).choose(store.account().scope, uri) }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = LibraryStore.get(this)
@@ -90,7 +93,7 @@ class LibraryActivity : ComponentActivity() {
                     onDismiss = { apps = false }, accountEmail = account?.email, onSignOut = { apps = false; signOut = true }, accountModule = "Library")
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     if (selected == null || account == null) {
-                        AppHeader("Library", { apps = true }, account != null && !syncing, syncing, { account?.let { store.enqueue(it.scope) } },
+                        AppHeader("Library", { apps = true }, account != null && !syncing, syncing, { account?.let { current -> action { LibraryFolder(store).scan(current.scope); store.enqueue(current.scope) } } },
                             onSearch = if (account != null) ({ searchOpen = true }) else null, searchExpanded = searchOpen, searchQuery = search,
                             onQueryChange = { search = it }, onCloseSearch = { searchOpen = false; search = "" })
                         HorizontalDivider()
@@ -107,21 +110,21 @@ class LibraryActivity : ComponentActivity() {
                                 description = "Sign in to read your books and cards, with progress and annotations from your existing Library account.")
                         }
                         selected != null -> key(account!!.scope, selected) {
-                            LibraryBookScreen(store, account!!, selected!!, revision, search, busy, onBack = { selected = null },
-                                onAction = { block -> action(block = block) }, onError = { error = it }, initialResume = resume,
+                            LibraryBookRoute(store, account!!, selected!!, revision, search, busy, onBack = { selected = null },
+                                onAction = { block -> action(block = block) }, onError = { error = it }, resume = resume,
                                 onProgress = { mutation -> val bookId = selected!!; action(showBusy = false) { store.mutate(bookId, mutation) } })
                         }
                         else -> {
                             LibraryHome(books, status, syncing, operations, search, tab,
                                 onTab = { destination ->
                                     if (destination == "Reading now") {
-                                        val target = serverResume?.let(::JSONObject)
+                                        val target = listOfNotNull(serverResume?.let(::JSONObject), libraryLastReading(books)).maxByOrNull { it.text("at") }
                                         if (target == null) error = resumeMessage
                                         else { resume = target.toString(); search = ""; searchOpen = false; selected = target.getString("book") }
                                     } else tab = destination
                                 }, onOpen = { resume = null; selected = it }, onImport = { picker.launch(arrayOf("application/pdf", "application/epub+zip", "application/x-mobipocket-ebook", "application/octet-stream")) },
-                                onRetry = { action { store.retry() } }, busy = busy, store = store, account = account!!,
-                                revision = revision, onAction = { block -> action(block = block) })
+                                onRetry = { action { LibraryFolder(store).scan(store.account().scope); store.retry() } }, busy = busy, store = store, account = account!!,
+                                revision = revision, onAction = { block -> action(block = block) }, onChooseFolder = { folderPicker.launch(null) })
                         }
                     }
                 }
@@ -153,7 +156,12 @@ class LibraryActivity : ComponentActivity() {
     }
     private fun restore() {
         lifecycleScope.launch {
-            try { account = withContext(Dispatchers.IO) { store.credentials.account().also { store.refresh() } }; account?.let { server = it.server; store.enqueue(it.scope) } }
+            try { account = withContext(Dispatchers.IO) { store.credentials.account().also { store.refresh() } }; account?.let { current ->
+                server = current.server
+                withContext(Dispatchers.IO) { LibraryFolder(store).schedule(current.scope) }
+                store.enqueue(current.scope)
+                action(showBusy = false) { LibraryFolder(store).scan(current.scope) }
+            } }
             catch (_: Exception) { error = "Could not open your Library account. Sign in again." }
             finally { restoring = false }
         }
@@ -189,6 +197,8 @@ class LibraryActivity : ComponentActivity() {
                 val response = LibraryHttp.exchange(server, JSONObject().put("code", code).put("verifier", pending.getString("verifier")).put("state", pending.getString("state")))
                 LibraryWorker.connectionLock.withLock { store.credentials.save(server, response); store.refresh() }
                 withContext(Dispatchers.Main) { account = store.credentials.account() }
+                val owner = store.account().scope
+                LibraryFolder(store).schedule(owner); LibraryFolder(store).scan(owner)
                 store.enqueue()
             } finally { withContext(Dispatchers.Main) { exchanging = false; signingIn = false } }
         }
@@ -204,5 +214,9 @@ class LibraryActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleCallback(intent) }
     override fun onPause() { if (signingIn) leftForAuth = true; super.onPause() }
-    override fun onResume() { super.onResume(); if (signingIn && leftForAuth && !exchanging) signingIn = false }
+    override fun onResume() {
+        super.onResume()
+        if (signingIn && leftForAuth && !exchanging) signingIn = false
+        account?.let { current -> action(showBusy = false) { LibraryFolder(store).scan(current.scope) } }
+    }
 }

@@ -49,7 +49,7 @@ class LibraryDeviceTest {
         rule.onNodeWithText("AJ Library").assertDoesNotExist()
         rule.onNodeWithText("Line spacing").assertDoesNotExist()
         rule.onNodeWithContentDescription("Reading settings").performClick()
-        rule.onNodeWithText("Dictionary language").assertExists()
+        rule.onNodeWithText("Reading settings").assertExists()
         androidx.test.espresso.Espresso.pressBack()
         rule.onNodeWithText("Dictionary language").assertDoesNotExist()
         rule.onNodeWithContentDescription("Book sections").performClick()

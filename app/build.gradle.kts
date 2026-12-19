@@ -9,7 +9,7 @@ android {
     buildToolsVersion = "36.0.0"
     defaultConfig { applicationId = "com.aj.apps"; minSdk = 26; targetSdk = 36; versionCode = 4; versionName = "0.6.0"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; javaCompileOptions { annotationProcessorOptions { arguments["room.schemaLocation"] = "$projectDir/schemas" } } }
     buildTypes {
-        debug { applicationIdSuffix = ".dev"; resValue("string", "app_name", "AJ Apps Dev") }
+        debug { applicationIdSuffix = if (providers.gradleProperty("isolatedLibraryTests").isPresent) ".librarytest" else ".dev"; resValue("string", "app_name", "AJ Apps Dev") }
         release { isMinifyEnabled = false; resValue("string", "app_name", "AJ Apps") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

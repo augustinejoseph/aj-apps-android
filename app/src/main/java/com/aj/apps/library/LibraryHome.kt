@@ -24,7 +24,7 @@ import org.json.JSONObject
 @Composable
 fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, operations: List<LibraryDatabase.Operation>, search: String, tab: String,
                 onTab: (String) -> Unit, onOpen: (String) -> Unit, onImport: () -> Unit, onRetry: () -> Unit, busy: Boolean,
-                store: LibraryStore, account: NativeCredentials.Account, revision: Long, onAction: (suspend () -> Unit) -> Unit) {
+                store: LibraryStore, account: NativeCredentials.Account, revision: Long, onAction: (suspend () -> Unit) -> Unit, onChooseFolder: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val preferences = remember { context.getSharedPreferences("library-reader", android.content.Context.MODE_PRIVATE) }
     var language by remember { mutableStateOf(preferences.getString("language", "English") ?: "English") }
@@ -34,6 +34,8 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
     var cancelOperation by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(revision) { settings = withContext(Dispatchers.IO) { store.read(account.scope, "settings")?.let(::JSONObject) } }
+    var folder by remember { mutableStateOf(JSONObject()) }
+    LaunchedEffect(revision) { folder = withContext(Dispatchers.IO) { LibraryFolder(store).config(account.scope) } }
     val browsing = tab == "Books" || tab == "Reading now"
     val listState = remember(tab, grid) { LazyGridState() }
     Column(Modifier.fillMaxSize()) {
@@ -90,6 +92,25 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
                         }
                     }
                 }
+                item { LibrarySettingsCard("Books folder") {
+                    Text(if (folder.text("uri").isBlank()) "Choose a folder to discover books and upload them to your Library." else android.net.Uri.parse(folder.text("uri")).lastPathSegment.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    Text("EPUB and PDF open locally. MOBI needs online conversion. Scans run when you open Library and approximately hourly. Removing a source file keeps its Library copy.", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onChooseFolder, enabled = !busy) { Text(if (folder.text("uri").isBlank()) "Choose folder" else "Change folder") }
+                        if (folder.text("uri").isNotBlank()) TextButton(enabled = !busy, onClick = { onAction { LibraryFolder(store).stop(account.scope) } }) { Text("Disconnect") }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Upload on Wi-Fi only", Modifier.weight(1f))
+                        Switch(folder.optBoolean("wifiOnly", true), enabled = !busy, onCheckedChange = { value -> onAction { LibraryFolder(store).wifiOnly(account.scope, value); store.refresh() } })
+                    }
+                    if (folder.text("uri").isNotBlank()) TextButton(enabled = !busy, onClick = { onAction { LibraryFolder(store).scan(account.scope) } }) { Text("Scan folder now") }
+                    if (folder.optInt("changed") > 0) {
+                        Text("${folder.optInt("changed")} changed files. Existing books and annotations will be kept.")
+                        TextButton(enabled = !busy, onClick = { onAction { LibraryFolder(store).scan(account.scope, acceptChanged = true) } }) { Text("Import changed files as new editions") }
+                    }
+                    if (folder.text("lastScan").isNotBlank()) Text("Last scan: ${folder.text("lastScan")}", style = MaterialTheme.typography.bodySmall)
+                    if (folder.text("error").isNotBlank()) Text(folder.text("error"), color = MaterialTheme.colorScheme.error)
+                } }
                 item { LibrarySettingsCard("Dictionary language") {
                     LibraryChoice(language, listOf("English", "Malayalam")) { language = it; preferences.edit().putString("language", it).apply() }
                 } }

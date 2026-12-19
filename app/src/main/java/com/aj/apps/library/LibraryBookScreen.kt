@@ -33,7 +33,7 @@ import java.util.UUID
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, id: String, revision: Long, search: String, busy: Boolean,
-                      onBack: () -> Unit, onAction: (suspend () -> Unit) -> Unit, onError: (String) -> Unit, initialResume: String? = null, onProgress: ((JSONObject) -> Unit)? = null) {
+                      onBack: () -> Unit, onAction: (suspend () -> Unit) -> Unit, onError: (String) -> Unit, initialResume: String? = null, onProgress: ((JSONObject) -> Unit)? = null, initialTab: String? = null, onOriginalFile: ((String) -> Unit)? = null) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("library-reader", android.content.Context.MODE_PRIVATE) }
     val resume = remember(initialResume) { initialResume?.let(::JSONObject) }
@@ -45,9 +45,9 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
-    var tab by rememberSaveable { mutableStateOf(if (resume != null && resume.text("version") != "original") "Cards" else "Read") }
+    var tab by rememberSaveable { mutableStateOf(initialTab ?: if (resume != null && resume.text("version") !in listOf("original", "file")) "Cards" else "Read") }
     var page by rememberSaveable { mutableIntStateOf(-1) }
-    var version by rememberSaveable { mutableStateOf(resume?.text("version")?.takeUnless { it == "original" } ?: "") }
+    var version by rememberSaveable { mutableStateOf(resume?.text("version")?.takeUnless { it in listOf("original", "file") } ?: "") }
     var focus by rememberSaveable { mutableStateOf(resume?.text("location") ?: "") }
     var original by rememberSaveable { mutableStateOf(true) }
     var font by rememberSaveable { mutableFloatStateOf(preferences.getFloat("font", 19f).coerceIn(14f, 32f)) }
@@ -345,7 +345,8 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                         if (annotation.text("conflictOf").isNotBlank()) Text("Conflicting edit retained", style = MaterialTheme.typography.labelSmall)
                         Row {
                             TextButton(onClick = {
-                                if (annotation.text("version") == "original") jump(annotation.text("target"))
+                                if (annotation.text("version") == "file") onOriginalFile?.invoke(annotation.text("target"))
+                                else if (annotation.text("version") == "original") jump(annotation.text("target"))
                                 else { version = annotation.text("version"); tab = "Cards"; focus = annotation.text("target") }
                             }) { Text("Open source") }
                             if (annotation.text("kind") == "note") TextButton(enabled = !busy, onClick = {

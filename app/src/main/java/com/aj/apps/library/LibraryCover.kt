@@ -45,6 +45,7 @@ fun LibraryCover(store: LibraryStore, account: NativeCredentials.Account, id: St
                 val file = File(store.directory(account.scope), "$id.cover")
                 // Cached covers remain available while the sync worker owns the connection lock.
                 decodeLibraryCover(file) ?: LibraryWorker.connectionLock.withLock {
+                    if (store.read(account.scope, "local-book:$id")?.let { org.json.JSONObject(it) }?.text("remoteId")?.isBlank() == true) return@withLock null
                     val current = store.account()
                     check(current.scope == account.scope)
                     decodeLibraryCover(file) ?: run {

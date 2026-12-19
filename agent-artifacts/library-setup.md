@@ -77,3 +77,15 @@ UI headers use Library and Your apps. Apps places the sign-out icon beside the e
 Resume snapshots are persisted in the existing account partition. The foreground refresh loop runs at startup/resume and every 60 seconds while STARTED; it uses the existing account connection lock, replays pending state mutations and warms only the current server target. Navigation itself reads the cached target synchronously. Source/card refresh failures leave usable caches in place.
 
 Dictionary files use the web app's public `.json` URLs, a separate dictionary lock and an in-memory account-scoped cache. A corrupt file is deleted and downloaded again. Selection tools prefer the saved language and keep highlighting available without a definition. No migration or new dependency is required.
+
+## Books folder and original-file reader
+
+In Library → Settings → Books folder, choose a dedicated device folder (for example Documents/AJ Books). Copy books there yourself or populate it using your preferred file-sync tool. The app does not configure a computer/cloud sync service. Android grants persistent read access to the selected directory; its files are never rewritten or deleted by Library.
+
+Folder discovery runs on opening Library, with Scan folder now, and approximately hourly through WorkManager. Android may delay background scans. Uploads default to unmetered networks; progress/annotation sync can still use mobile data. Disconnect stops discovery, keeping originals, upload work already queued and existing Library books.
+
+PDF and EPUB files are validated and copied into account-specific app storage before upload, and can be read locally without server extraction. Identical content is deduplicated by SHA-256. A changed file is held for explicit Import changed files as new editions; the old book and its annotations remain. MOBI uses the existing online conversion, after which Read original file downloads the converted EPUB. The existing 100 MiB import limit remains.
+
+Direct-reader positions/highlights/notes use the separate file state version and follow the server book ID after upload. Existing extracted positions/annotations are kept; a saved extracted position resumes in that reader until Read original file is chosen. EPUB location uses spine chapter plus scroll fraction. PDF uses page number. Original-file saved passages and extracted passages are separate; the web library labels file annotations and directs readers back to Android rather than treating them as AI cards. Web compatibility changes require normal web deployment.
+
+For isolated testing, build with -PisolatedLibraryTests. It produces com.aj.apps.librarytest and its instrumentation APK, with separate application data and keystore access from com.aj.apps.dev. Do not run LibraryDeviceTest against a real signed-in account when zero account-side effects are required: it opens LibraryActivity, whose normal sync/processing can run.

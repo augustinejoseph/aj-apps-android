@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (String) -> Unit,
                          onBack: () -> Unit, onTab: (String) -> Unit, onSettings: () -> Unit, onContents: () -> Unit,
                          onRefresh: () -> Unit, refreshing: Boolean, busy: Boolean, onDownload: () -> Unit,
-                         onBookmark: (() -> Unit)?, onNote: (() -> Unit)?, onFinish: (() -> Unit)?, onReset: () -> Unit) {
+                         onBookmark: (() -> Unit)?, onNote: (() -> Unit)?, onFinish: (() -> Unit)?, onReset: () -> Unit, savedOffline: Boolean = false) {
     var searchOpen by rememberSaveable { mutableStateOf(search.isNotBlank()) }
     var destinations by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -69,7 +69,7 @@ fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (
                                 onClick = { more = false; onNote?.invoke() })
                             HorizontalDivider()
                         }
-                        DropdownMenuItem(text = { Text("Save offline") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, enabled = !busy,
+                        if (!savedOffline) DropdownMenuItem(text = { Text("Save offline") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, enabled = !busy,
                             onClick = { more = false; onDownload() })
                         DropdownMenuItem(text = { Text("Refresh") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, enabled = !busy && !refreshing,
                             onClick = { more = false; onRefresh() })

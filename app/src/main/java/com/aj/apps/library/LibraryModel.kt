@@ -14,7 +14,7 @@ fun emptyReadingState() = JSONObject().put("progress", JSONObject()).put("annota
 // The most recently read original or selected card version drives the home reading state.
 fun libraryBookProgress(book: JSONObject): JSONObject? {
     val progress = book.optJSONObject("state")?.optJSONObject("progress") ?: return null
-    return listOf("original", book.text("activeVersion")).distinct().mapNotNull { progress.optJSONObject(it) }
+    return listOf("original", "file", book.text("activeVersion")).distinct().mapNotNull { progress.optJSONObject(it) }
         .maxByOrNull { it.text("locationAt") }
 }
 
