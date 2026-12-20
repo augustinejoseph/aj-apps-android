@@ -42,7 +42,7 @@ class JournalPresentationTest {
                 var uris by remember { mutableStateOf(listOf<String>()) }
                 var body by remember { mutableStateOf("A day to remember") }
                 AJTheme(Appearance.Light) {
-                    JournalEditor(true, "", body, "", "2026-12-18", uris,
+                    JournalEditor(true, "", body, emptyList(), "2026-12-18", uris,
                         existingPhotos = {}, busy = false, canSave = uris.isNotEmpty(),
                         onTitle = {}, onBody = { body = it }, onTags = {}, onDate = {},
                         onRemove = { index -> uris = uris.filterIndexed { i, _ -> i != index } }, onAdd = { uris = uris + uri }, onCamera = {},
@@ -50,11 +50,11 @@ class JournalPresentationTest {
                 }
             }
             rule.onNodeWithText("Save").assertIsNotEnabled()
-            rule.onNodeWithText("Add photos").performClick()
+            rule.onNodeWithContentDescription("Add photos").performClick()
             rule.onNodeWithContentDescription("Remove selected photo 1").assertExists().performClick()
             rule.onNodeWithText("Save").assertIsNotEnabled()
             rule.onNodeWithText("A day to remember").assertExists()
-            rule.onNodeWithText("Add photos").performClick()
+            rule.onNodeWithContentDescription("Add photos").performClick()
             rule.onNodeWithContentDescription("Selected photo").assertExists()
             rule.onNodeWithText("Save").performClick()
             rule.runOnIdle { assertTrue(saved) }

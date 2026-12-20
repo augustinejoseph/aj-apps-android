@@ -30,6 +30,13 @@ class JournalWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                 account = credentials.rotated(account, http.json("POST", "rotate", JSONObject()))
                 http = JournalHttp(account)
             }
+            store.status.value = "Synchronizing tags"
+            for (tag in store.dao.tags(account.scope).filter { it.pending }) {
+                current(); ensureActive()
+                val result = http.json("POST", "tags", JSONObject().put("name", tag.name))
+                current()
+                store.dao.acknowledgeTag(account.scope, tag.key, result.getString("name"))
+            }
             store.status.value = "Uploading saved changes"
             for (mutation in store.dao.mutations(account.scope)) {
                 if (mutation.kind == "draft") continue
@@ -67,7 +74,7 @@ class JournalWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                         }
                         editAttempt = true
                         val result = http.json("PATCH", "entries/${mutation.entryId}", JSONObject().put("baseVersion", entry.optInt("nativeVersion"))
-                            .put("title", entry.optString("title")).put("body", entry.optString("body")).put("tags", entry.getJSONArray("tags")))
+                            .put("title", entry.optString("title")).put("body", entry.optString("body")).put("tags", entry.getJSONArray("tags")).put("photoOrder", entry.optJSONArray("photoOrder") ?: org.json.JSONArray()))
                         entry.put("nativeVersion", result.optInt("nativeVersion")).put("remote", true)
                     }
                     store.database.runInTransaction {
@@ -111,7 +118,7 @@ class JournalWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                         if (entry.optBoolean("deleted")) {
                             store.dao.record(account.scope, id)?.let { previous ->
                                 val retained = JSONObject(previous.json)
-                                listOf("title", "body", "tags", "media").forEach { key -> if (retained.has(key)) entry.put(key, retained.get(key)) }
+                                listOf("title", "body", "tags", "media", "photoOrder").forEach { key -> if (retained.has(key)) entry.put(key, retained.get(key)) }
                             }
                         }
                         if (store.dao.mutation(account.scope, id) == null) store.dao.putRecord(JournalDatabase.Record().apply {
@@ -127,6 +134,13 @@ class JournalWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                 }
                 cursor = if (page.isNull("next")) null else page.getString("next")
             } while (cursor != null)
+            current()
+            val tags = org.json.JSONArray(http.call("GET", "tags"))
+            current()
+            repeat(tags.length()) { index ->
+                val name = tags.getString(index)
+                store.dao.insertTag(JournalDatabase.Tag().apply { owner = account.scope; key = journalTagKey(name); this.name = name; pending = false })
+            }
             inputData.getString("download")?.let { id ->
                 current()
                 val record = store.dao.record(account.scope, id) ?: error("Entry is unavailable")
@@ -167,6 +181,7 @@ class JournalWorker(context: Context, parameters: WorkerParameters) : CoroutineW
         copy.put("id", id).put("remote", false).put("nativeVersion", 0).put("deleted", false)
             .put("title", (entry.optString("title").take(180) + " (conflict copy)"))
         val media = copy.getJSONArray("media")
+        val restoredIds = mutableMapOf<String, String>()
         repeat(media.length()) { index ->
             val item = media.getJSONObject(index)
             val old = store.mediaFile(account.scope, item.getString("id"))
@@ -182,8 +197,10 @@ class JournalWorker(context: Context, parameters: WorkerParameters) : CoroutineW
             val part = File(target.path + ".part")
             old.inputStream().use { input -> part.outputStream().use { output -> input.copyTo(output); output.fd.sync() } }
             check(part.renameTo(target)) { "Could not retain conflict media" }
+            restoredIds[item.getString("id")] = mediaId
             item.put("id", mediaId)
         }
+        copy.optJSONArray("photoOrder")?.let { order -> copy.put("photoOrder", org.json.JSONArray((0 until order.length()).mapNotNull { restoredIds[order.getString(it)] })) }
         store.save(copy)
     }
     companion object { val connectionLock = Mutex() }

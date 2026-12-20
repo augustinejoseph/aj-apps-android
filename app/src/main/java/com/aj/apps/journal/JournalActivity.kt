@@ -76,6 +76,7 @@ open class JournalActivity : ComponentActivity() {
         if (!exchanging) restoreAccount(sync = true)
         setContent {
             val records by store.records.collectAsStateWithLifecycle()
+            val knownTags by store.tags.collectAsStateWithLifecycle()
             val syncStatus by store.status.collectAsStateWithLifecycle()
             var moduleName by rememberSaveable { mutableStateOf(intent.getStringExtra("module")?.takeIf { it in listOf("Notes", "Health") } ?: AppModule.Journal.name) }
             LaunchedEffect(requestedModule) { requestedModule?.let { moduleName = it } }
@@ -88,6 +89,8 @@ open class JournalActivity : ComponentActivity() {
             var code by rememberSaveable { mutableStateOf("") }
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var selectedPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+            var photoOrder by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+            var tagFilter by rememberSaveable { mutableStateOf("") }
             var photoUris by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
             var editorDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
             var search by rememberSaveable { mutableStateOf("") }
@@ -99,23 +102,26 @@ open class JournalActivity : ComponentActivity() {
             var editorJson by rememberSaveable { mutableStateOf("{}") }
             var title by rememberSaveable { mutableStateOf("") }
             var body by rememberSaveable { mutableStateOf("") }
-            var tags by rememberSaveable { mutableStateOf("") }
+            var tags by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
             var signOut by remember { mutableStateOf(false) }
             var discardOnSignOut by remember { mutableStateOf(false) }
             var deleteId by remember { mutableStateOf<String?>(null) }
             var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
             fun edit(value: JSONObject) {
                 photoUris = arrayListOf()
+                photoOrder = ArrayList(journalOrderedPhotos(value).map { it.getString("id") })
                 editorDate = runCatching { Instant.parse(value.getString("createdAt")).atZone(ZoneId.systemDefault()).toLocalDate().toString() }.getOrDefault(LocalDate.now().toString())
                 editorId = value.getString("id"); editorJson = value.toString()
                 title = value.optString("title"); body = value.optString("body")
-                tags = value.optJSONArray("tags")?.let { a -> (0 until a.length()).joinToString(", ") { a.getString(it) } } ?: ""
+                tags = ArrayList(value.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList())
             }
-            fun edited() = JSONObject(editorJson).put("title", title).put("body", body).put("tags", JSONArray(tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()))
+            fun edited() = JSONObject(editorJson).put("title", title).put("body", body).put("tags", JSONArray(uniqueJournalTags(tags))).put("photoOrder", JSONArray(photoOrder.filter { id -> journalOrderedPhotos(JSONObject(editorJson)).any { it.getString("id") == id } }))
             fun saveEditor(publish: Boolean) {
                 val value = edited()
                 val uris = photoUris.map(Uri::parse)
                 val day = editorDate
+                val order = photoOrder.toList()
+                if (!journalEditorChanged(JSONObject(editorJson), value, day, photoUris) && (!publish || !JSONObject(editorJson).optBoolean("_draft"))) { editorId = null; return }
                 if (!publish && title.isBlank() && body.isBlank() && uris.isEmpty() && (value.optJSONArray("media")?.length() ?: 0) == 0) { editorId = null; return }
                 action(onSuccess = { editorId = null; photoUris = arrayListOf() }) {
                     val original = Instant.parse(value.getString("createdAt")).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -124,7 +130,7 @@ open class JournalActivity : ComponentActivity() {
                     require(!publish || value.optString("kind") != "text" || value.optString("body").isNotBlank()) { "Write something before saving" }
                     if (uris.isNotEmpty()) {
                         store.draft(value)
-                        store.importPhotos(uris, value.optString("title"), value.optString("body"), value.getString("id"), publish)
+                        store.importPhotos(uris, value.optString("title"), value.optString("body"), value.getString("id"), publish, order)
                     } else if (publish) store.save(value.put("_draft", false)) else store.draft(value)
                 }
             }
@@ -133,12 +139,14 @@ open class JournalActivity : ComponentActivity() {
                     try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: SecurityException) { }
                 }
                 photoUris = ArrayList((photoUris + uris.map { it.toString() }).distinct().take(20))
+                photoOrder = ArrayList((photoOrder + photoUris).distinct())
             }
             val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
                 val path = cameraPath
                 if (path != null && success) {
                     val uri = androidx.core.content.FileProvider.getUriForFile(this@JournalActivity, "$packageName.journal.files", File(path))
                     photoUris = ArrayList((photoUris + uri.toString()).take(20))
+                    photoOrder = ArrayList((photoOrder + photoUris).distinct())
                 } else path?.let { File(it).delete() }
                 cameraPath = null
             }
@@ -149,6 +157,18 @@ open class JournalActivity : ComponentActivity() {
                     cameraPath = file.path
                     camera.launch(androidx.core.content.FileProvider.getUriForFile(this@JournalActivity, "$packageName.journal.files", file))
                 } catch (e: Exception) { error = "Could not open the camera: ${e.message}" }
+            }
+            val searchRows = remember(records, account?.scope) { journalSearchRows(records.filter { it.owner == account?.scope }) }
+            val filteredRows = remember(searchRows, search, tagFilter, tab, date) {
+                val query = journalTagKey(search)
+                val tag = journalTagKey(tagFilter)
+                searchRows.filter { row ->
+                    (if (tab == "Trash") row.entry.optBoolean("deleted") else !row.entry.optBoolean("deleted")) &&
+                        row.text.contains(query) && (tag.isEmpty() || tag in row.tags) &&
+                        (tab != "Photos" || row.hasPhotos) &&
+                        (tab != "Queue" || row.record.status != "Synchronized" && row.record.status != "Available offline") &&
+                        (tab != "Calendar" || date.isBlank() || row.day == date)
+                }
             }
             AppTheme { appearance ->
                 if (apps) AppsSheet(module, appearance,
@@ -191,20 +211,13 @@ open class JournalActivity : ComponentActivity() {
                             }
                         } else {
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                if (syncStatus.startsWith("Waiting") || syncStatus.startsWith("Failed") || syncStatus.startsWith("Sign in")) EntryStatus(syncStatus)
+                                JournalFilterTools(knownTags, tagFilter, tagFilter.isNotBlank() || search.isNotBlank() || date.isNotBlank(), syncStatus,
+                                    onSelect = { tagFilter = it }, onReset = { tagFilter = ""; search = ""; date = ""; showSearch = false },
+                                    onRetry = { if (syncStatus.startsWith("Sign in")) signIn() else store.enqueue(account!!.scope) })
                                 if (syncStatus.startsWith("Sign in")) TextButton(onClick = { signIn() }) { Text("Sign in with Google") }
                             }
                             if (tab == "Calendar") item(span = { GridItemSpan(maxLineSpan) }) { DateDropdown(date, { date = it }) }
-                            val filtered = records.filter { it.owner == account?.scope }.filter { record ->
-                                val entry = JSONObject(record.json)
-                                val deleted = entry.optBoolean("deleted")
-                                val text = "${entry.optString("title")} ${entry.optString("body")} ${entry.optJSONArray("tags") ?: ""}"
-                                val onDay = runCatching { Instant.parse(entry.getString("createdAt")).atZone(ZoneId.systemDefault()).toLocalDate().toString() }.getOrDefault("")
-                                (if (tab == "Trash") deleted else !deleted) && text.contains(search, ignoreCase = true) &&
-                                    (tab != "Photos" || entry.optJSONArray("media")?.let { a -> (0 until a.length()).any { a.getJSONObject(it).optString("kind") == "photo" } } == true) &&
-                                    (tab != "Queue" || record.status != "Synchronized" && record.status != "Available offline") &&
-                                    (tab != "Calendar" || date.isBlank() || onDay == date)
-                            }
+                            val filtered = filteredRows.map { it.record }
                             if (tab == "Calendar") {
                                 val days = filtered.groupingBy { record -> runCatching { Instant.parse(JSONObject(record.json).getString("createdAt")).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrDefault(LocalDate.MIN) }.eachCount()
                                 items(days.entries.toList().sortedByDescending { it.key }, key = { "day:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { day -> TextButton(onClick = { date = day.key.toString() }) { Text("${day.key} · ${day.value} entries") } }
@@ -216,14 +229,14 @@ open class JournalActivity : ComponentActivity() {
                                 }
                                 else {
                                     val emptyTitle = when {
-                                        search.isNotBlank() -> "No matching entries"
+                                        search.isNotBlank() || tagFilter.isNotBlank() -> "No matching entries"
                                         tab == "Photos" -> "No photos saved yet"
                                         tab == "Queue" -> "Nothing waiting to sync"
                                         tab == "Trash" -> "Trash is empty"
                                         tab == "Calendar" && date.isNotBlank() -> "No entries for this date"
                                         else -> "No entries saved yet"
                                     }
-                                    EmptyState(emptyTitle, if (search.isNotBlank()) "Try another word or tag." else "Create an entry or sync to load your existing journal.") {
+                                    EmptyState(emptyTitle, if (search.isNotBlank() || tagFilter.isNotBlank()) "Try another word or tag." else "Create an entry or sync to load your existing journal.") {
                                         if (tab == "Photos") TextButton(enabled = !busy, onClick = { edit(store.newEntry("photo")) }) { Text("Add your first photos") }
                                         else if (tab == "Journal") TextButton(enabled = !busy, onClick = { edit(store.newEntry()) }) { Text("Write your first entry") }
                                     }
@@ -284,22 +297,21 @@ open class JournalActivity : ComponentActivity() {
                     if (editorId != null) {
                         val value = JSONObject(editorJson)
                         val media = value.optJSONArray("media") ?: JSONArray()
-                        val photos = (0 until media.length()).map { media.getJSONObject(it) }.filter { it.optString("kind") == "photo" }
+                        val photos = journalOrderedPhotos(value)
                         JournalEditor(value.optString("kind") == "photo" || photos.isNotEmpty() || photoUris.isNotEmpty(), title, body, tags, editorDate, photoUris, error = error, dateEditable = !value.optBoolean("remote"),
-                            existingPhotos = {
-                                if (photos.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    items(photos.size) { index ->
-                                        val photo = photos[index]
-                                        JournalPhoto(store, account!!.scope, value.getString("id"), photo.getString("id"), Modifier.size(128.dp), crop = true)
-                                    }
-                                }
-                            }, busy = busy, canSave = if (value.optString("kind") == "photo") photoUris.isNotEmpty() || photos.isNotEmpty() else body.isNotBlank(),
-                            onTitle = { title = it }, onBody = { body = it }, onTags = { tags = it }, onDate = { editorDate = it },
-                            onRemove = { index -> photoUris = ArrayList(photoUris.filterIndexed { i, _ -> i != index }) },
+                            existingPhotos = {}, photoItems = photoOrder.filter { item -> photos.any { it.getString("id") == item } || item in photoUris },
+                            photoPreview = { item ->
+                                if (item in photoUris) SelectedPhoto(item)
+                                else JournalPhoto(store, account!!.scope, value.getString("id"), item, Modifier.fillMaxSize(), crop = true)
+                            }, onMovePhoto = { index, delta -> photoOrder = ArrayList(moveJournalPhoto(photoOrder, index, delta)) },
+                            busy = busy, canSave = if (value.optString("kind") == "photo") photoUris.isNotEmpty() || photos.isNotEmpty() else body.isNotBlank(),
+                            onTitle = { title = it }, onBody = { body = it }, onTags = { tags = ArrayList(it) }, onDate = { editorDate = it },
+                            onRemove = { index -> val uri = photoUris[index]; photoUris = ArrayList(photoUris.filterIndexed { i, _ -> i != index }); photoOrder = ArrayList(photoOrder.filter { it != uri }) },
                             onAdd = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, onCamera = { takePhoto() },
-                            onSave = { saveEditor(true) }, onDraft = { saveEditor(false) })
+                            onSave = { saveEditor(true) }, onDraft = { saveEditor(false) }, knownTags = knownTags,
+                            onCreateTag = { name -> withContext(Dispatchers.IO) { store.createTag(name) } })
                     }
-                    val gallery = remember(records, account?.scope) { journalPhotos(records.filter { it.owner == account?.scope }) }
+                    val gallery = remember(filteredRows) { journalPhotos(filteredRows.map { it.record }) }
                     selectedPhoto?.let { id -> if (gallery.any { it.id == id } && account != null) {
                         PhotoViewer(gallery, id, store, account!!.scope, onClose = { selectedPhoto = null }, onEdit = { selectedPhoto = null; edit(it) })
                     } }
@@ -312,7 +324,6 @@ open class JournalActivity : ComponentActivity() {
                             onAddPhotos = { selected = null; edit(entry); picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             onCamera = { selected = null; edit(entry); takePhoto() },
                             onPlay = { play(entry) }, onStop = { stopPlayback() },
-                            onOffline = { store.enqueue(account!!.scope, id) },
                             onPhoto = { selected = null; selectedPhoto = it })
                     } }
                     deleteId?.let { id -> AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { deleteId = null }, title = { Text("Delete entry?") }, text = { Text("This queues permanent deletion from the server. A local copy stays in Trash so it can be restored as a new entry if its media is on this device.") }, confirmButton = { TextButton(onClick = {

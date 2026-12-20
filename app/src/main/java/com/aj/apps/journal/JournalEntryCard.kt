@@ -18,7 +18,7 @@ import org.json.JSONObject
 @Composable
 internal fun JournalEntryCard(entry: JSONObject, status: String, store: JournalStore, owner: String, onOpen: () -> Unit, onRestore: () -> Unit, busy: Boolean) {
     val media = entry.optJSONArray("media") ?: JSONArray()
-    val photos = (0 until media.length()).map { media.getJSONObject(it) }.filter { it.optString("kind") == "photo" }
+    val photos = journalOrderedPhotos(entry)
     OutlinedCard(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

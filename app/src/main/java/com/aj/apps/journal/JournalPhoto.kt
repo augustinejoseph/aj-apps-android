@@ -39,7 +39,7 @@ internal fun journalPhotos(records: List<JournalDatabase.Record>): List<JournalP
     val entry = JSONObject(record.json)
     val media = entry.optJSONArray("media")
     if (entry.optBoolean("deleted") || media == null) emptyList()
-    else (0 until media.length()).map { media.getJSONObject(it) }.filter { it.optString("kind") == "photo" }
+    else journalOrderedPhotos(entry)
         .map { JournalPhotoItem(entry, it, record.status) }
 }
 
@@ -70,6 +70,8 @@ internal fun JournalPhoto(store: JournalStore, owner: String, entryId: String, m
 internal fun PhotoViewer(photos: List<JournalPhotoItem>, initialId: String, store: JournalStore, owner: String, onClose: () -> Unit, onEdit: (JSONObject) -> Unit) {
     val pager = rememberPagerState(initialPage = photos.indexOfFirst { it.id == initialId }.coerceAtLeast(0), pageCount = { photos.size })
     var details by rememberSaveable { mutableStateOf(true) }
+    var zoomed by remember { mutableStateOf(false) }
+    LaunchedEffect(pager.currentPage) { zoomed = false }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val window = (view.parent as? DialogWindowProvider)?.window
@@ -85,9 +87,9 @@ internal fun PhotoViewer(photos: List<JournalPhotoItem>, initialId: String, stor
         }
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-                HorizontalPager(pager, Modifier.fillMaxSize(), key = { photos[it].id }) { index ->
+                HorizontalPager(pager, Modifier.fillMaxSize(), key = { photos[it].id }, userScrollEnabled = !zoomed) { index ->
                     val photo = photos[index]
-                    Box(Modifier.fillMaxSize().testTag("Photo viewer image").clickable(onClickLabel = "Toggle photo details") { details = !details }) {
+                    JournalPhotoZoom(onTap = { details = !details }, onZoomed = { if (index == pager.currentPage) zoomed = it }) {
                         JournalPhoto(store, owner, photo.entry.getString("id"), photo.id, Modifier.fillMaxSize())
                     }
                 }

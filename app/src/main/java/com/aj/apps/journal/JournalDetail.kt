@@ -26,7 +26,7 @@ internal fun JournalMenuItem(label: String, icon: ImageVector, enabled: Boolean 
 @Composable
 internal fun JournalDetail(entry: JSONObject, status: String, store: JournalStore, owner: String, busy: Boolean,
     onClose: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onAddPhotos: () -> Unit,
-    onCamera: () -> Unit, onPlay: () -> Unit, onStop: () -> Unit, onOffline: () -> Unit, onPhoto: (String) -> Unit) {
+    onCamera: () -> Unit, onPlay: () -> Unit, onStop: () -> Unit, onPhoto: (String) -> Unit) {
     val media = entry.optJSONArray("media") ?: JSONArray()
     val audio = (0 until media.length()).any { media.getJSONObject(it).optString("kind") == "audio" }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -43,10 +43,9 @@ internal fun JournalDetail(entry: JSONObject, status: String, store: JournalStor
                 HorizontalDivider()
                 FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!entry.optBoolean("deleted")) {
-                        ActionChip("Photos", Icons.Outlined.AddPhotoAlternate, !busy, onAddPhotos)
-                        ActionChip("Camera", Icons.Outlined.PhotoCamera, !busy, onCamera)
+                        FilledTonalIconButton(enabled = !busy, onClick = onAddPhotos) { Icon(Icons.Outlined.AddPhotoAlternate, "Add photos") }
+                        FilledTonalIconButton(enabled = !busy, onClick = onCamera) { Icon(Icons.Outlined.PhotoCamera, "Take photo") }
                     }
-                    if (media.length() > 0) ActionChip("Offline", Icons.Outlined.CloudDownload, !busy, onOffline)
                     if (audio) {
                         ActionChip("Play", Icons.Outlined.PlayArrow, !busy, onPlay)
                         ActionChip("Stop", Icons.Outlined.Stop, true, onStop)
@@ -56,12 +55,9 @@ internal fun JournalDetail(entry: JSONObject, status: String, store: JournalStor
                     if (entry.optString("title").isNotBlank()) Text(entry.optString("title"), style = MaterialTheme.typography.headlineSmall)
                     EntryMetadata(entry, status)
                     if (entry.optString("body").isNotBlank()) Text(entry.optString("body"), style = MaterialTheme.typography.bodyLarge)
-                    repeat(media.length()) { index ->
-                        val photo = media.getJSONObject(index)
-                        if (photo.optString("kind") == "photo") {
-                            Box(Modifier.fillMaxWidth().aspectRatio(1f).clickable { if (!entry.optBoolean("deleted")) onPhoto(photo.getString("id")) }) {
-                                JournalPhoto(store, owner, entry.getString("id"), photo.getString("id"), Modifier.fillMaxSize())
-                            }
+                    journalOrderedPhotos(entry).forEach { photo ->
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).clickable { if (!entry.optBoolean("deleted")) onPhoto(photo.getString("id")) }) {
+                            JournalPhoto(store, owner, entry.getString("id"), photo.getString("id"), Modifier.fillMaxSize())
                         }
                     }
                     if (entry.optBoolean("deleted")) Text("Restore creates a new entry and requires the media to be saved on this device. Server deletion is permanent.")

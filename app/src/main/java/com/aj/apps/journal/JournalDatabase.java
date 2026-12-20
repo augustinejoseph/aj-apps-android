@@ -4,7 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.room.*;
 import java.util.List;
 
-@Database(entities = {JournalDatabase.Record.class, JournalDatabase.Mutation.class}, version = 1)
+@Database(entities = {JournalDatabase.Record.class, JournalDatabase.Mutation.class, JournalDatabase.Tag.class}, version = 2)
 public abstract class JournalDatabase extends RoomDatabase {
     public abstract JournalDao journal();
     @Entity(tableName = "records", primaryKeys = {"owner", "id"})
@@ -23,7 +23,19 @@ public abstract class JournalDatabase extends RoomDatabase {
         @NonNull public String kind = "save";
         public long createdAt;
     }
+    @Entity(tableName = "tags", primaryKeys = {"owner", "key"})
+    public static class Tag {
+        @NonNull public String owner = "";
+        @NonNull public String key = "";
+        @NonNull public String name = "";
+        public boolean pending;
+    }
     @Dao public interface JournalDao {
+        @Query("SELECT * FROM tags WHERE owner = :owner") List<Tag> tags(String owner);
+        @Insert(onConflict = OnConflictStrategy.IGNORE) void insertTag(Tag tag);
+        @Query("UPDATE tags SET name = :name, pending = 0 WHERE owner = :owner AND `key` = :key") void acknowledgeTag(String owner, String key, String name);
+        @Query("DELETE FROM tags WHERE owner = :owner") void discardTags(String owner);
+
         @Query("DELETE FROM mutations WHERE owner = :owner") void discardMutations(String owner);
         @Query("DELETE FROM records WHERE owner = :owner") void discardRecords(String owner);
         @Query("SELECT * FROM records WHERE owner = :owner") List<Record> records(String owner);
