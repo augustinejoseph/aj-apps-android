@@ -257,7 +257,7 @@ open class JournalActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (more) ModalBottomSheet(onDismissRequest = { more = false }) {
+                    if (more) ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { more = false }) {
                         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                             Text("More", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
                             listOf("Queue" to Icons.Outlined.Sync, "Trash" to Icons.Outlined.DeleteOutline).forEach { (destination, icon) ->
@@ -266,13 +266,13 @@ open class JournalActivity : ComponentActivity() {
                             JournalMenuItem("Appearance and account", Icons.Outlined.Settings) { more = false; apps = true }
                         }
                     }
-                    if (signInHelp) AlertDialog(onDismissRequest = { signInHelp = false }, title = { Text("Finish signing in") }, text = {
+                    if (signInHelp) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { signInHelp = false }, title = { Text("Finish signing in") }, text = {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("If the browser did not return to the app, paste its one-time authorization code here. Start sign-in first if no code was shown.")
                             OutlinedTextField(code, { code = it }, label = { Text("Authorization code") }, singleLine = true)
                         }
                     }, confirmButton = { TextButton(enabled = !busy && code.isNotBlank(), onClick = { exchange(code.trim()); code = ""; signInHelp = false }) { Text("Continue") } }, dismissButton = { TextButton(onClick = { signInHelp = false }) { Text("Cancel") } })
-                    if (create && account != null) ModalBottomSheet(onDismissRequest = { create = false }) {
+                    if (create && account != null) ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { create = false }) {
                         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                             Text("New entry", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
                             JournalMenuItem("Write", Icons.Outlined.Edit, !busy) { create = false; edit(store.newEntry()) }
@@ -315,11 +315,11 @@ open class JournalActivity : ComponentActivity() {
                             onOffline = { store.enqueue(account!!.scope, id) },
                             onPhoto = { selected = null; selectedPhoto = it })
                     } }
-                    deleteId?.let { id -> AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Delete entry?") }, text = { Text("This queues permanent deletion from the server. A local copy stays in Trash so it can be restored as a new entry if its media is on this device.") }, confirmButton = { TextButton(onClick = {
+                    deleteId?.let { id -> AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { deleteId = null }, title = { Text("Delete entry?") }, text = { Text("This queues permanent deletion from the server. A local copy stays in Trash so it can be restored as a new entry if its media is on this device.") }, confirmButton = { TextButton(onClick = {
                         records.firstOrNull { it.id == id }?.let { record -> action { store.save(JSONObject(record.json).put("deleted", true), "delete") } }
                         deleteId = null
                     }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Cancel") } }) }
-                    if (signOut) AlertDialog(onDismissRequest = { signOut = false }, title = { Text("Sign out?") }, text = {
+                    if (signOut) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { signOut = false }, title = { Text("Sign out?") }, text = {
                         Column {
                             Text("Pending work stops syncing. Retain it to resume after signing in to the same account, or discard it permanently from this device. Signing out requires a connection. If it cannot be completed, your account stays signed in.")
                             Row { Checkbox(discardOnSignOut, { discardOnSignOut = it }); Text("Permanently discard this account’s local drafts, entries, recordings and media") }

@@ -109,7 +109,7 @@ class LibraryReaderUiTest {
         var annotationActions = 0
         val chapters = JSONArray()
         listOf("First chapter", "First chapter", "Second chapter").forEachIndexed { index, chapter ->
-            chapters.put(JSONObject().put("id", "s$index").put("chapter", chapter).put("paragraphs", JSONArray().put(
+            chapters.put(JSONObject().put("id", "s$index").put("chapter", chapter).put("paragraphs", JSONArray().put(JSONObject().put("id", "intro$index").put("text", "Context\n\n\n\n\n")).put(
                 JSONObject().put("id", "p$index").put("text", "A saved passage for chapter ${index + 1}."))))
         }
         store.write(account.scope, "book:$id", JSONObject().put("id", id).put("title", "Saved test book").put("format", "epub").put("status", "ready").put("sourceVersion", "v1"))
@@ -131,10 +131,13 @@ class LibraryReaderUiTest {
             rule.onNodeWithContentDescription("Next section").assertIsNotEnabled()
             rule.onNodeWithTag("Reader content").performTouchInput { swipeRight() }
             rule.onNodeWithText("2 / 3").assertExists()
+            val readingBounds = rule.onNodeWithTag("Reader content").getUnclippedBoundsInRoot()
             rule.onNodeWithContentDescription("Read fullscreen").performClick()
+            assertEquals(readingBounds, rule.onNodeWithTag("Reader content").getUnclippedBoundsInRoot())
             rule.onNodeWithContentDescription("Book actions").assertDoesNotExist()
             rule.onNodeWithContentDescription("Next section").assertDoesNotExist()
             rule.onNodeWithTag("Reader content").performTouchInput { click(center) }
+            assertEquals(readingBounds, rule.onNodeWithTag("Reader content").getUnclippedBoundsInRoot())
             rule.onNodeWithContentDescription("Book actions").assertExists()
             rule.onNodeWithTag("Reader content").performTouchInput { click(center) }
             rule.onNodeWithContentDescription("Book actions").assertDoesNotExist()
@@ -152,8 +155,15 @@ class LibraryReaderUiTest {
             rule.waitUntil(5000) { rule.onAllNodesWithText("Selected text").fetchSemanticsNodes().isNotEmpty() }
             rule.waitUntil(5000) { rule.onAllNodesWithText("Malayalam definitions: Olam · ODbL").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Highlight").assertExists()
-            rule.onNodeWithText("Close").performClick()
+            rule.onNodeWithText("Close").performScrollTo().performClick()
+            rule.onNodeWithText("Selected text").assertDoesNotExist()
             org.junit.Assert.assertEquals(2, progressSaves)
+            rule.waitUntil(5000) {
+                runCatching {
+                    androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("A saved passage for chapter 2."))
+                        .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                }.isSuccess
+            }
             androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("A saved passage for chapter 2."))
                 .perform(object : androidx.test.espresso.ViewAction {
                     override fun getDescription() = "Select the complete paragraph"
@@ -178,7 +188,8 @@ class LibraryReaderUiTest {
             rule.onNodeWithText("2 / 3").performClick()
             rule.onNodeWithText("Contents").assertExists()
             org.junit.Assert.assertEquals(1, rule.onAllNodes(hasText("First chapter") and hasClickAction()).fetchSemanticsNodes().size)
-            rule.onNodeWithText("Current").assertExists()
+            rule.onNodeWithText("Current").assertIsDisplayed()
+            rule.onNode(hasText("First chapter") and hasClickAction()).assertIsSelected()
         } finally {
             rule.runOnIdle { }
             preferences.edit().apply { if (previousLanguage == null) remove("language") else putString("language", previousLanguage) }.commit()

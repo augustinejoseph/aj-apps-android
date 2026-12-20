@@ -35,11 +35,11 @@ class LibraryFolder(private val store: LibraryStore) {
         WorkManager.getInstance(store.context).cancelUniqueWork("library-upload:$owner")
         store.enqueue(owner)
     }
-    fun scan(owner: String, acceptChanged: Boolean = false) {
-        scanFiles(owner, acceptChanged) { check(store.credentials.account()?.scope == owner) { "Account changed" } }
+    fun scan(owner: String, acceptChanged: Boolean = false, approvedKey: String? = null) {
+        scanFiles(owner, acceptChanged, approvedKey) { check(store.credentials.account()?.scope == owner) { "Account changed" } }
         store.refresh(); store.enqueue(owner, refresh = false)
     }
-    internal fun scanFiles(owner: String, acceptChanged: Boolean = false, current: () -> Unit = {}) = synchronized(scanLock) {
+    internal fun scanFiles(owner: String, acceptChanged: Boolean = false, approvedKey: String? = null, current: () -> Unit = {}) = synchronized(scanLock) {
         val config = config(owner)
         if (config.text("uri").isBlank()) return@synchronized
         val tree = Uri.parse(config.getString("uri"))
@@ -67,13 +67,15 @@ class LibraryFolder(private val store: LibraryStore) {
                         val previous = store.read(owner, key)?.let(::JSONObject)
                         val size = if (cursor.isNull(3)) 0 else cursor.getLong(3)
                         val modified = if (cursor.isNull(4)) 0 else cursor.getLong(4)
-                        if (previous != null && size > 0 && modified > 0 && previous.optLong("size") == size && previous.optLong("modified") == modified && !previous.optBoolean("changed")) continue
+                        if (previous != null && size > 0 && modified > 0 && previous.optLong("size") == size && previous.optLong("modified") == modified && !previous.optBoolean("changed") && previous.text("similar").isBlank()) continue
                         try {
-                            val id = store.stageImport(owner, name, if (acceptChanged) null else previous?.text("hash")) {
+                            val id = store.stageImport(owner, name, if (acceptChanged || approvedKey == key) null else previous?.text("hash"), allowSimilar = (acceptChanged && previous?.optBoolean("changed") == true) || approvedKey == key) {
                                 resolver.openInputStream(uri) ?: error("Cannot read $name")
                             }
                             val book = store.book(owner, id) ?: error("Imported book is missing")
                             store.write(owner, key, JSONObject().put("id", id).put("name", name).put("size", size).put("modified", modified).put("hash", book.text("hash")))
+                        } catch (e: SimilarBook) {
+                            store.write(owner, key, JSONObject().put("name", name).put("size", size).put("modified", modified).put("similar", e.title))
                         } catch (_: ChangedEdition) {
                             changed++
                             store.write(owner, key, JSONObject(previous.toString()).put("changed", true))
@@ -91,6 +93,12 @@ class LibraryFolder(private val store: LibraryStore) {
             store.write(owner, "folder", config(owner).put("error", e.message ?: "Cannot scan folder. Choose it again in Settings."))
             throw e
         }
+    }
+    fun dismissSimilar(owner: String, key: String) {
+        val receipt = store.read(owner, key)?.let(::JSONObject) ?: return
+        receipt.remove("similar")
+        store.write(owner, key, receipt)
+        store.refresh()
     }
     companion object { private val scanLock = Any() }
 }

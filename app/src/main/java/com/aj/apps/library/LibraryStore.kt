@@ -180,16 +180,16 @@ class LibraryStore private constructor(internal val context: Context) {
     fun command(book: String, method: String, path: String, body: JSONObject = JSONObject()) = queue("command", book,
         JSONObject().put("method", method).put("path", path).put("body", body))
     fun download(id: String) = queue("download", id, JSONObject())
-    fun import(uri: Uri) {
+    fun import(uri: Uri, allowSimilar: Boolean = false) {
         val owner = account().scope
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         } ?: error("Could not read the selected file name")
-        stageImport(owner, name) { context.contentResolver.openInputStream(uri) ?: error("Cannot open book") }
+        stageImport(owner, name, allowSimilar = allowSimilar) { context.contentResolver.openInputStream(uri) ?: error("Cannot open book") }
         refresh(); enqueue(owner, refresh = false)
     }
     private val importLock = Any()
-    internal fun stageImport(owner: String, name: String, expectedHash: String? = null, input: () -> java.io.InputStream): String = synchronized(importLock) {
+    internal fun stageImport(owner: String, name: String, expectedHash: String? = null, allowSimilar: Boolean = false, input: () -> java.io.InputStream): String = synchronized(importLock) {
         val format = name.substringAfterLast('.').lowercase(java.util.Locale.ROOT)
         require(format in listOf("pdf", "epub", "mobi")) { "Choose a PDF, EPUB or MOBI book" }
         val id = UUID.randomUUID().toString()
@@ -229,6 +229,13 @@ class LibraryStore private constructor(internal val context: Context) {
                 require(it.length() >= 78) { "Invalid MOBI file" }; it.seek(60)
                 val signature = ByteArray(8); it.readFully(signature)
                 require(String(signature, Charsets.US_ASCII) in listOf("BOOKMOBI", "TEXtREAd")) { "Invalid MOBI file" }
+            }
+            if (!allowSimilar) {
+                val similar = dao.records(owner).asSequence()
+                    .filter { it.id.startsWith("book:") || it.id.startsWith("local-book:") }
+                    .map { JSONObject(it.json) }
+                    .firstOrNull { librarySimilarTitle(title, it.text("title")) }
+                if (similar != null) throw SimilarBook(similar.text("title"))
             }
             check(part.renameTo(file)) { "Could not save book" }
             val book = JSONObject().put("id", id).put("title", title).put("author", author)

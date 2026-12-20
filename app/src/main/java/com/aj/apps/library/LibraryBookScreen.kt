@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -15,8 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -85,6 +86,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
     val immersive = fullscreen && tab == "Read" && !readerSettings && !toc && noteDraft == null && selectedPassage == null
     LaunchedEffect(immersive, window) {
         window?.let {
+            WindowCompat.setDecorFitsSystemWindows(it, false)
             val controller = WindowCompat.getInsetsController(it, view)
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (immersive) controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
@@ -208,9 +210,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
         if (kind == "note") { noteDraft = value.toString(); noteText = text } else mutate(value)
     }
     fun command(action: String, body: JSONObject = JSONObject()) { onAction { store.command(id, "POST", "books/$id/$action", body) } }
-    Column(Modifier.fillMaxSize()) {
-        AnimatedVisibility(visible = !fullscreen || tab != "Read", enter = fadeIn(tween(220)) + expandVertically(expandFrom = Alignment.Top),
-            exit = fadeOut(tween(180)) + shrinkVertically(shrinkTowards = Alignment.Top)) {
+    LibraryReaderLayout(overlay = tab == "Read", showChrome = !fullscreen || tab != "Read", toolbar = {
         LibraryReaderToolbar(
             title = book?.text("title") ?: "Opening book…", tab = tab, search = readerSearch,
             onSearch = { readerSearch = it }, onBack = onBack, onTab = { tab = it },
@@ -222,9 +222,17 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
             onFinish = section?.let { { progress("original", it.text("id"), 1.0, finished = true) } },
             onReset = { reset = true },
         )
+    }, navigation = {
+        if (tab == "Read" && section != null) {
+            LibraryReadingNavigation(
+                page = page.coerceAtLeast(0), count = sections.size, busy = busy,
+                onPrevious = { navigate(page - 1) }, onNext = { navigate(page + 1) }, onContents = { toc = true },
+                onFullscreen = { fullscreen = true },
+            )
         }
-        if (book == null && loading) { LoadingState("Loading book…"); return@Column }
-        if (book == null) { EmptyState("Book unavailable", loadError ?: "Sync your library and try again.") { TextButton(onClick = { refreshKey++ }) { Text("Retry") } }; return@Column }
+    }) {
+        if (book == null && loading) { LoadingState("Loading book…"); return@LibraryReaderLayout }
+        if (book == null) { EmptyState("Book unavailable", loadError ?: "Sync your library and try again.") { TextButton(onClick = { refreshKey++ }) { Text("Retry") } }; return@LibraryReaderLayout }
         loadError?.takeIf { (!fullscreen || tab != "Read") && (source == null || refreshKey > 0 || tab != "Read") }?.let { message ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (source != null) "Couldn’t refresh. Showing saved content." else message,
@@ -255,6 +263,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
         }
         LazyColumn(Modifier.weight(1f).testTag("Reader content").libraryReaderGestures(
             enabled = tab == "Read" && section != null, swipeEnabled = !pdfZoomed,
+            canPrevious = !busy && page > 0, canNext = !busy && page < sections.lastIndex,
             onPrevious = { if (!busy && page > 0) navigate(page - 1) },
             onNext = { if (!busy && page < sections.lastIndex) navigate(page + 1) },
             onToggle = { fullscreen = !fullscreen },
@@ -423,17 +432,8 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                 }
             }
         }
-        AnimatedVisibility(visible = !fullscreen && tab == "Read" && section != null,
-            enter = fadeIn(tween(220)) + expandVertically(expandFrom = Alignment.Bottom),
-            exit = fadeOut(tween(180)) + shrinkVertically(shrinkTowards = Alignment.Bottom)) {
-            LibraryReadingNavigation(
-                page = page.coerceAtLeast(0), count = sections.size, busy = busy,
-                onPrevious = { navigate(page - 1) }, onNext = { navigate(page + 1) }, onContents = { toc = true },
-                onFullscreen = { fullscreen = true },
-            )
-        }
     }
-    if (readerSettings) ModalBottomSheet(onDismissRequest = { readerSettings = false }) {
+    if (readerSettings) ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { readerSettings = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 550.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Reading settings", style = MaterialTheme.typography.titleLarge)
             if (book?.text("format") == "pdf") Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -456,40 +456,45 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
             }
         }
     }
-    if (toc) ModalBottomSheet(onDismissRequest = { toc = false }) {
+    if (toc) ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { toc = false }) {
         Text("Contents", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            items(libraryContents(sections), key = { sections[it].text("id") }) { index ->
+        val entries = libraryContents(sections)
+        val currentKey = section?.let(::libraryChapterKey)
+        val current = entries.indexOfFirst { it == page || !currentKey.isNullOrBlank() && libraryChapterKey(sections[it]) == currentKey }.coerceAtLeast(0)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp), state = rememberLazyListState(initialFirstVisibleItemIndex = current), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            items(entries, key = { sections[it].text("id") }) { index ->
                 val s = sections[index]
-                TextButton(enabled = !busy, onClick = { toc = false; tab = "Read"; navigate(index) }, modifier = Modifier.fillMaxWidth()) {
+                val isCurrent = index == entries.getOrNull(current)
+                TextButton(enabled = !busy, onClick = { toc = false; tab = "Read"; navigate(index) }, modifier = Modifier.fillMaxWidth().semantics { selected = isCurrent },
+                    colors = ButtonDefaults.textButtonColors(containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("${index + 1}", style = MaterialTheme.typography.labelLarge)
                         Text(s.text("chapter").ifBlank { "Section ${index + 1}" }, Modifier.weight(1f))
-                        if (index == page || libraryChapterKey(s).isNotBlank() && libraryChapterKey(s) == section?.let(::libraryChapterKey)) Text("Current", style = MaterialTheme.typography.labelSmall)
+                        if (isCurrent) Text("Current", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
     }
-    if (reset) AlertDialog(onDismissRequest = { reset = false }, title = { Text("Reset reading progress?") }, text = { Text("Reset the reading position and completed cards for this version. Previously saved progress on older devices will be ignored.") }, confirmButton = {
+    if (reset) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { reset = false }, title = { Text("Reset reading progress?") }, text = { Text("Reset the reading position and completed cards for this version. Previously saved progress on older devices will be ignored.") }, confirmButton = {
         TextButton(enabled = !busy, onClick = { val key = if (tab == "Cards") version else "original"; progress(key, if (key == "original") sections.firstOrNull()?.text("id") ?: "p1" else "", 0.0, clear = true); page = 0; reset = false }) { Text("Reset") }
     }, dismissButton = { TextButton(onClick = { reset = false }) { Text("Cancel") } })
-    noteDraft?.let { draft -> AlertDialog(onDismissRequest = { if (!busy) noteDraft = null }, title = { Text("Note") }, text = {
+    noteDraft?.let { draft -> AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { if (!busy) noteDraft = null }, title = { Text("Note") }, text = {
         OutlinedTextField(noteText, { noteText = it }, label = { Text("Note text") }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp), enabled = !busy)
     }, confirmButton = { TextButton(enabled = !busy && noteText.isNotBlank() && noteText.length <= 20000, onClick = {
         onAction { store.mutate(id, JSONObject(draft).put("text", noteText)); withContext(Dispatchers.Main) { noteDraft = null } }
     }) { Text("Save locally") } }, dismissButton = { TextButton(enabled = !busy, onClick = { noteDraft = null }) { Text("Cancel") } }) }
-    if (editMetadata) AlertDialog(onDismissRequest = { if (!busy) editMetadata = false }, title = { Text("Book details") }, text = { Column {
+    if (editMetadata) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { if (!busy) editMetadata = false }, title = { Text("Book details") }, text = { Column {
         OutlinedTextField(title, { title = it }, enabled = !busy, label = { Text("Title") }); OutlinedTextField(author, { author = it }, enabled = !busy, label = { Text("Author") }); OutlinedTextField(categories, { categories = it }, enabled = !busy, label = { Text("Categories, separated by commas") })
     } }, confirmButton = { TextButton(enabled = !busy && title.isNotBlank(), onClick = { onAction {
         store.command(id, "PATCH", "books/$id", JSONObject().put("title", title.trim()).put("author", author.trim()).put("categories", JSONArray(categories.split(',').map { it.trim() }.filter { it.isNotBlank() }.distinct())))
         withContext(Dispatchers.Main) { editMetadata = false }
     } }) { Text("Save") } }, dismissButton = { TextButton(enabled = !busy, onClick = { editMetadata = false }) { Text("Cancel") } })
-    if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Permanently delete this book?") }, text = { Text("The original, extracted content, cards, notes, progress and usage history will be removed from Library. This cannot be undone.") }, confirmButton = {
+    if (delete) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { delete = false }, title = { Text("Permanently delete this book?") }, text = { Text("The original, extracted content, cards, notes, progress and usage history will be removed from Library. This cannot be undone.") }, confirmButton = {
         TextButton(enabled = !busy, onClick = { onAction { store.command(id, "DELETE", "books/$id"); withContext(Dispatchers.Main) { delete = false; onBack() } } }) { Text("Delete permanently") }
     }, dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
     quote?.let { raw -> val estimate = JSONObject(raw)
-        AlertDialog(onDismissRequest = { if (!busy) quote = null }, title = { Text("Confirm AI generation") }, text = {
+        AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { if (!busy) quote = null }, title = { Text("Confirm AI generation") }, text = {
             Text("Model: ${estimate.text("model")}\nEstimated tokens: ${estimate.getJSONObject("estimate").optLong("input")} input · ${estimate.getJSONObject("estimate").optLong("output")} output\nEstimated API cost: ${estimate.getJSONObject("estimate").optDouble("cost")}\nInfrastructure charges are separate. Retries may consume additional tokens. Estimate expires in 15 minutes.")
         }, confirmButton = { TextButton(enabled = !busy, onClick = { onAction {
             store.command(id, "POST", "books/$id/runs", JSONObject().put("id", estimate.getString("nativeRunId")).put("token", estimate.getString("token")))
@@ -516,7 +521,7 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
             looking = false
         }
         val activeLanguage = chosen ?: language.takeIf { meanings.containsKey(it) } ?: meanings.keys.firstOrNull() ?: language
-        ModalBottomSheet(onDismissRequest = { selectedPassage = null }) {
+        ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { selectedPassage = null }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("Selected text", style = MaterialTheme.typography.titleLarge)
                 Text(text, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

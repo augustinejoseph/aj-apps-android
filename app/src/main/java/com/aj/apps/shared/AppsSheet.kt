@@ -8,10 +8,11 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -23,7 +24,9 @@ import com.aj.apps.AppModule
 fun AppsSheet(selected: AppModule, appearance: Appearance, onSelect: (AppModule) -> Unit,
               onAppearance: (Appearance) -> Unit, onDismiss: () -> Unit,
               accountEmail: String? = null, onSignOut: () -> Unit = {}, accountModule: String = "Journal") {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var haptics by remember { mutableStateOf(AppHaptics.enabled(context)) }
+    ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
             Text("Your apps", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(16.dp))
@@ -45,6 +48,15 @@ fun AppsSheet(selected: AppModule, appearance: Appearance, onSelect: (AppModule)
                     SegmentedButton(selected = appearance == mode, onClick = { onAppearance(mode) },
                         shape = SegmentedButtonDefaults.itemShape(index, Appearance.entries.size)) { Text(mode.name) }
                 }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 16.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Haptics", style = MaterialTheme.typography.titleMedium)
+                    Text("Touch feedback across all apps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(haptics, onCheckedChange = { haptics = it; AppHaptics.setEnabled(context, it) },
+                    modifier = Modifier.semantics { contentDescription = "Haptics" })
             }
             if (accountEmail != null) {
                 HorizontalDivider(Modifier.padding(vertical = 16.dp))

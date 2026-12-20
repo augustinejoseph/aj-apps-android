@@ -102,3 +102,14 @@ object LibraryModel {
             .put("at", iso.format(now)).put("finished", finished)
     }
 }
+
+internal class SimilarBook(val title: String) : IllegalArgumentException("Similar book already in Library: $title")
+
+internal fun librarySimilarTitle(left: String, right: String): Boolean {
+    fun words(value: String) = value.lowercase(java.util.Locale.ROOT)
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().split(Regex("\\s+"))
+        .filter { it.isNotBlank() }.toSet()
+    val a = words(left); val b = words(right)
+    return a.isNotEmpty() && b.isNotEmpty() &&
+        (a == b || a.intersect(b).size.toDouble() / a.union(b).size >= 0.8)
+}

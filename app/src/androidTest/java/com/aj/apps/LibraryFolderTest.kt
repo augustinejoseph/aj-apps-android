@@ -28,11 +28,11 @@ internal fun fixtureEpub(text: String = "Original chapter text"): ByteArray {
     }
     return output.toByteArray()
 }
-internal fun fixturePdf(): ByteArray {
+internal fun fixturePdf(pages: Int = 2): ByteArray {
     val output = ByteArrayOutputStream()
     val pdf = android.graphics.pdf.PdfDocument()
     try {
-        repeat(2) { index -> val page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(400, 600, index + 1).create()); page.canvas.drawText("Fixture page ${index + 1}", 20f, 30f, android.graphics.Paint()); pdf.finishPage(page) }
+        repeat(pages) { index -> val page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(400, 600, index + 1).create()); page.canvas.drawText("Fixture page ${index + 1}", 20f, 30f, android.graphics.Paint()); pdf.finishPage(page) }
         pdf.writeTo(output)
     } finally { pdf.close() }
     return output.toByteArray()
@@ -64,9 +64,17 @@ class LibraryFolderTest {
             assertEquals(2, locals().size); assertEquals(1, LibraryFolder(store).config(owner).optInt("changed"))
             LibraryFolder(store).scanFiles(owner, acceptChanged = true)
             assertEquals(3, locals().size)
-            resolver.call(provider, "fixture-delete", "book.epub", null)
+            put("similar.epub", fixtureEpub("A distinct copy with the same title"))
             LibraryFolder(store).scanFiles(owner)
             assertEquals(3, locals().size)
+            val pending = store.dao.records(owner).first { it.id.startsWith("folder-file:") && JSONObject(it.json).text("similar").isNotBlank() }
+            LibraryFolder(store).scanFiles(owner, approvedKey = pending.id)
+            assertEquals(4, locals().size)
+            LibraryFolder(store).scanFiles(owner)
+            assertEquals(4, locals().size)
+            resolver.call(provider, "fixture-delete", "book.epub", null)
+            LibraryFolder(store).scanFiles(owner)
+            assertEquals(4, locals().size)
             locals().forEach { assertTrue(store.original(owner, JSONObject(it.json).text("id")).isFile) }
         } finally {
             resolver.call(provider, "fixture-clear", null, null)

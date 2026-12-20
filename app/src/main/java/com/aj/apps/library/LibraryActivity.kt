@@ -39,8 +39,15 @@ class LibraryActivity : ComponentActivity() {
     private var leftForAuth = false
     private var error by mutableStateOf<String?>(null)
     private var server by mutableStateOf("https://library.ajoseph.dev")
+    private var similarImport by mutableStateOf<Pair<Uri, String>?>(null)
+    private fun importBook(uri: Uri, allowSimilar: Boolean = false) {
+        action {
+            try { store.import(uri, allowSimilar) }
+            catch (e: SimilarBook) { withContext(Dispatchers.Main) { similarImport = uri to e.title } }
+        }
+    }
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { action { store.import(it) } }
+        uri?.let { importBook(it) }
     }
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) action { LibraryFolder(store).choose(store.account().scope, uri) }
@@ -92,7 +99,7 @@ class LibraryActivity : ComponentActivity() {
                     }
                 }, onAppearance = { scope.launch { try { AppearanceStore(this@LibraryActivity).set(it) } catch (_: Exception) { error = "Could not save appearance" } } },
                     onDismiss = { apps = false }, accountEmail = account?.email, onSignOut = { apps = false; signOut = true }, accountModule = "Library")
-                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(if (selected != null && account != null) WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal) else WindowInsets.safeDrawing)) {
                     if (selected == null || account == null) {
                         AppHeader(if (tab == "Queue") "Sync queue" else "Library", { apps = true }, account != null && !syncing, syncing, { account?.let { current -> action { LibraryFolder(store).scan(current.scope); store.enqueue(current.scope) } } },
                             onSearch = if (account != null) ({ searchOpen = true }) else null, searchExpanded = searchOpen, searchQuery = search,
@@ -130,14 +137,20 @@ class LibraryActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("Finish signing in") }, text = {
+                similarImport?.let { candidate ->
+                    AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { similarImport = null }, title = { Text("Import a similar book?") },
+                        text = { Text("“${candidate.second}” is already in Library. Import this file as a separate book? Existing progress and notes will be kept.") },
+                        confirmButton = { TextButton(enabled = !busy, onClick = { similarImport = null; importBook(candidate.first, true) }) { Text("Import separately") } },
+                        dismissButton = { TextButton(onClick = { similarImport = null }) { Text("Cancel") } })
+                }
+                if (help) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { help = false }, title = { Text("Finish signing in") }, text = {
                     Column {
                         OutlinedTextField(server, { server = it }, label = { Text("Library website HTTPS address") }, singleLine = true, enabled = !busy && !signingIn)
                         TextButton(enabled = !busy && !signingIn, onClick = { help = false; signIn() }) { Text("Start sign-in") }
                         Text("Start sign-in in this app, then paste the browser’s single-use Library code if it did not return automatically.")
                         OutlinedTextField(code, { code = it }, label = { Text("Authorization code") }, singleLine = true) }
                 }, confirmButton = { TextButton(enabled = !busy && code.isNotBlank(), onClick = { exchange(code.trim()); code = ""; help = false }) { Text("Continue") } }, dismissButton = { TextButton(onClick = { help = false }) { Text("Cancel") } })
-                if (signOut) AlertDialog(onDismissRequest = { if (!busy) signOut = false }, title = { Text("Sign out of Library?") }, text = {
+                if (signOut) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { if (!busy) signOut = false }, title = { Text("Sign out of Library?") }, text = {
                     Column { Text("${operations.size} pending changes. Retain downloaded books and changes to resume with this account, or discard them from this device. A connection is required to revoke access.")
                         Row { Checkbox(discard, { discard = it }); Text("Permanently discard local Library data") }
                         TextButton(onClick = { store.enqueue(); signOut = false }) { Text("Sync first") } }

@@ -8,6 +8,23 @@ import org.junit.Test
 import java.util.UUID
 
 class LibraryModelTest {
+    @Test fun pageTurnsRespectThresholdDirectionAndBookBoundaries() {
+        assertEquals(2, libraryPageTurnTarget(2, 5, -20f, 48f))
+        assertEquals(3, libraryPageTurnTarget(2, 5, -80f, 48f))
+        assertEquals(1, libraryPageTurnTarget(2, 5, 80f, 48f))
+        assertEquals(0, libraryPageTurnTarget(0, 5, 80f, 48f))
+        assertEquals(4, libraryPageTurnTarget(4, 5, -80f, 48f))
+        assertEquals(0, libraryPageTurnTarget(0, 1, -80f, 48f))
+    }
+
+    @Test fun similarTitlesIgnoreCasePunctuationAndSmallEditionSuffixes() {
+        assertTrue(librarySimilarTitle("The Great Book", "THE GREAT BOOK!"))
+        assertTrue(librarySimilarTitle("A Long Journey Through Time", "A Long Journey Through Time revised"))
+        assertTrue(librarySimilarTitle("മലയാളം പുസ്തകം", "മലയാളം പുസ്തകം!"))
+        assertFalse(librarySimilarTitle("One book", "Another book"))
+        assertFalse(librarySimilarTitle("", ""))
+    }
+
     @Test fun readerOnlyShowsChapterAtBoundaryAndFiltersRunningHeader() {
         fun paragraph(id: String, text: String, top: Int) = JSONObject().put("id", id).put("text", text).put("bbox", org.json.JSONArray(listOf(0, top, 100, top + 20)))
         val sections = listOf(

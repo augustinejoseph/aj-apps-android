@@ -36,6 +36,20 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
     LaunchedEffect(revision) { settings = withContext(Dispatchers.IO) { store.read(account.scope, "settings")?.let(::JSONObject) } }
     var folder by remember { mutableStateOf(JSONObject()) }
     LaunchedEffect(revision) { folder = withContext(Dispatchers.IO) { LibraryFolder(store).config(account.scope) } }
+    var similarFile by remember { mutableStateOf<Pair<String, JSONObject>?>(null) }
+    LaunchedEffect(revision) {
+        similarFile = withContext(Dispatchers.IO) {
+            store.dao.records(account.scope).firstOrNull { it.id.startsWith("folder-file:") && JSONObject(it.json).text("similar").isNotBlank() }
+                ?.let { it.id to JSONObject(it.json) }
+        }
+    }
+    similarFile?.let { (key, candidate) ->
+        AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { onAction { LibraryFolder(store).dismissSimilar(account.scope, key) } },
+            title = { Text("Import a similar book?") },
+            text = { Text("${candidate.text("name")} looks similar to “${candidate.text("similar")}” in Library. Import it as a separate book? Existing progress and notes will be kept.") },
+            confirmButton = { TextButton(enabled = !busy, onClick = { onAction { LibraryFolder(store).scan(account.scope, approvedKey = key) } }) { Text("Import separately") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { onAction { LibraryFolder(store).dismissSimilar(account.scope, key) } }) { Text("Skip") } })
+    }
     val browsing = tab == "Books" || tab == "Reading now"
     val listState = remember(tab, grid) { LazyGridState() }
     Column(Modifier.fillMaxSize()) {
@@ -164,7 +178,7 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
             FloatingActionButton(onClick = onImport, modifier = Modifier.size(56.dp)) { Icon(Icons.Outlined.Add, "Import book") }
         }
     }
-    cancelOperation?.let { operation -> AlertDialog(onDismissRequest = { if (!busy) cancelOperation = null }, title = { Text("Cancel queued action?") },
+    cancelOperation?.let { operation -> AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { if (!busy) cancelOperation = null }, title = { Text("Cancel queued action?") },
         text = { Text("Stop retrying this action. A pending upload’s local file will be removed. Changes already accepted by the server remain.") },
         confirmButton = { TextButton(enabled = !busy && !syncing, onClick = { onAction {
             LibraryWorker.connectionLock.withLock { store.cancelOperation(operation) }
@@ -234,7 +248,7 @@ fun LibraryChoice(value: String, options: List<String>, modifier: Modifier = Mod
             Text(value.ifBlank { "Choose" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp))
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { expanded = false }) {
             options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { expanded = false; onSelect(option) }) }
         }
     }

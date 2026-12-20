@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -67,7 +70,7 @@ fun LibraryBookRoute(store: LibraryStore, account: NativeCredentials.Account, id
     }
     val row = book
     when {
-        !loaded -> Column(Modifier.fillMaxSize()) {
+        !loaded -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             LibraryReaderToolbar(row?.text("title") ?: "Opening book", "Read", "", {}, onBack,
                 onTab = {}, onSettings = {}, onContents = {}, onRefresh = {}, refreshing = false, busy = true,
                 onDownload = {}, onBookmark = null, onNote = null, onFinish = null, onReset = {}, savedOffline = true)
@@ -84,7 +87,7 @@ fun LibraryBookRoute(store: LibraryStore, account: NativeCredentials.Account, id
         }
         row != null && !useExtracted -> LibraryDirectReader(store, account, id, row, file, revision, busy, onBack,
             onExtracted = { destination -> useExtracted = true; extractedTab = destination }, onMutation = onProgress,
-            onSync = { onAction { store.uploadLocal(id); store.retry() } }, initialLocation = directLocation)
+            onSync = { onAction { store.uploadLocal(id); store.retry() } }, initialLocation = directLocation ?: resume?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { it.text("version") == "file" }?.text("location"))
         row != null -> LibraryBookScreen(store, account, row.text("id"), revision, search, busy, onBack, onAction, onError, resume, onProgress, extractedTab,
             onOriginalFile = { location -> directLocation = location; useExtracted = false })
     }
@@ -130,7 +133,8 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
     BackHandler(onBack = onBack)
     BackHandler(fullscreen) { fullscreen = false }
     LaunchedEffect(fullscreen, settings, contents, definition, note, annotationsOpen) {
-        window?.let { val controller = WindowCompat.getInsetsController(it, view)
+        window?.let { WindowCompat.setDecorFitsSystemWindows(it, false)
+            val controller = WindowCompat.getInsetsController(it, view)
             controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (fullscreen && !settings && !contents && definition == null && note == null && !annotationsOpen) controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
         }
@@ -165,7 +169,7 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
         if (titles.isEmpty()) return
         page = next.coerceIn(titles.indices); scroll = offset.coerceIn(0.0, 1.0)
         val location = (if (pdf) "pdf:" else "epub:") + "$page:$scroll"
-        val mutation = LibraryModel.progress(state, "file", location, ((page + scroll) / titles.size).coerceIn(0.0, 1.0))
+        val mutation = LibraryModel.progress(state, "file", location, (if (pdf) (page + 1.0) / titles.size else (page + scroll) / titles.size).coerceIn(0.0, 1.0))
         state = LibraryModel.apply(state, mutation); onMutation(mutation)
     }
     fun annotate(kind: String, text: String = "") {
@@ -175,19 +179,25 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
         else { state = LibraryModel.apply(state, mutation); onMutation(mutation) }
     }
     val saved = state.array("annotations").objects().filter { it.text("version") == "file" && !it.optBoolean("deleted") }
-    Column(Modifier.fillMaxSize()) {
-        if (!fullscreen) LibraryReaderToolbar(book.text("title"), "Read", search, { search = it }, onBack,
+    LibraryReaderLayout(showChrome = !fullscreen, toolbar = {
+        LibraryReaderToolbar(book.text("title"), "Read", search, { search = it }, onBack,
             onTab = { destination -> if (destination == "Saved passages") annotationsOpen = true else if (destination != "Read") { if (local) localInfo = true else onExtracted(if (destination == "Extracted text") "Read" else if (destination == "AI cards") "Cards" else destination) } },
             onSettings = { settings = true }, onContents = { contents = true }, onRefresh = onSync, refreshing = loading, busy = busy,
             onDownload = onSync, onBookmark = if (titles.isEmpty()) null else ({ annotate("bookmark") }), onNote = if (titles.isEmpty()) null else ({ annotate("note") }),
             onFinish = if (titles.isEmpty()) null else ({ val mutation = LibraryModel.progress(state, "file", target() + ":$scroll", 1.0, finished = true); state = LibraryModel.apply(state, mutation); onMutation(mutation) }),
             onReset = { reset = true }, savedOffline = true,
             sections = listOf("Read", "Extracted text", "AI cards", "Saved passages", "Processing", "Details"))
+    }, navigation = {
+        if (titles.isNotEmpty()) LibraryReadingNavigation(index, titles.size, busy,
+            { turn?.invoke(-1) }, { turn?.invoke(1) }, { contents = true }, { fullscreen = true },
+            canPrevious = index > 0 || leaf > 0, canNext = index < titles.lastIndex || leaf < leafCount - 1,
+            pageLabel = if (!pdf && leafCount > 1) "${index + 1} / ${titles.size} · ${leaf + 1} / $leafCount" else null)
+    }) {
         when {
-            loading -> Box(Modifier.weight(1f)) { LoadingState("Opening original file…") }
+            loading || page < 0 -> Box(Modifier.weight(1f)) { LoadingState("Opening original file…") }
             error != null -> Box(Modifier.weight(1f)) { EmptyState("Cannot open original", error!!) }
-            file != null && titles.isNotEmpty() && pdf -> key(index) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { LibraryPdf(file, index, emptyList(), onTap = { fullscreen = !fullscreen }, onPage = { delta -> savePosition(index + delta) }) }
+            file != null && titles.isNotEmpty() && pdf -> {
+                Box(Modifier.weight(1f).fillMaxWidth()) { LibraryPdf(file, index, emptyList(), onTap = { fullscreen = !fullscreen }, onPage = { delta -> savePosition(index + delta) }, onTurnReady = { turn = it }) }
             }
             epub != null && titles.isNotEmpty() -> {
                 val ink = "#%06X".format(MaterialTheme.colorScheme.onSurface.toArgb() and 0xffffff)
@@ -203,18 +213,15 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
             }
             else -> Spacer(Modifier.weight(1f))
         }
-        if (!fullscreen && titles.isNotEmpty()) LibraryReadingNavigation(index, titles.size, busy,
-            { if (pdf) savePosition(index - 1) else turn?.invoke(-1) }, { if (pdf) savePosition(index + 1) else turn?.invoke(1) }, { contents = true }, { fullscreen = true },
-            canPrevious = index > 0 || leaf > 0, canNext = index < titles.lastIndex || leaf < leafCount - 1,
-            pageLabel = if (!pdf && leafCount > 1) "${index + 1} / ${titles.size} · ${leaf + 1} / $leafCount" else null)
     }
-    if (contents) ModalBottomSheet(onDismissRequest = { contents = false }) {
+    if (contents) ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { contents = false }) {
         Text("Contents", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
-        LazyColumn(Modifier.heightIn(max = 550.dp)) { itemsIndexed(titles) { i, title ->
-            TextButton(onClick = { savePosition(i); contents = false }, modifier = Modifier.fillMaxWidth()) { Text("${i + 1}. $title" + if (i == index) " · Current" else "") }
+        LazyColumn(Modifier.heightIn(max = 550.dp), state = rememberLazyListState(initialFirstVisibleItemIndex = index)) { itemsIndexed(titles) { i, title ->
+            TextButton(onClick = { savePosition(i); contents = false }, modifier = Modifier.fillMaxWidth().semantics { selected = i == index },
+                colors = ButtonDefaults.textButtonColors(containerColor = if (i == index) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)) { Text("${i + 1}. $title" + if (i == index) " · Current" else "") }
         } }
     }
-    if (settings) ModalBottomSheet(onDismissRequest = { settings = false }) {
+    if (settings) ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { settings = false }) {
         Column(Modifier.heightIn(max = 550.dp).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Reading settings", style = MaterialTheme.typography.titleLarge)
             if (pdf) Text("Original PDF layout. Open Extracted text for adjustable typography.")
@@ -227,7 +234,7 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
             }
         }
     }
-    if (annotationsOpen) ModalBottomSheet(onDismissRequest = { annotationsOpen = false }) {
+    if (annotationsOpen) ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { annotationsOpen = false }) {
         Text("Saved passages", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
         LazyColumn(Modifier.heightIn(max = 550.dp), contentPadding = PaddingValues(16.dp)) {
             if (saved.isEmpty()) item { Text("No saved passages yet. Select EPUB text to highlight it or use Book actions to add a bookmark or note.") }
@@ -238,17 +245,17 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
             }
         }
     }
-    if (reset) AlertDialog(onDismissRequest = { reset = false }, title = { Text("Reset reading progress?") }, text = {
+    if (reset) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { reset = false }, title = { Text("Reset reading progress?") }, text = {
         Text("Reset the original-file reading position. Extracted-text progress and saved passages are kept.")
     }, confirmButton = { TextButton(onClick = {
         page = 0; scroll = 0.0
         val mutation = LibraryModel.progress(state, "file", (if (pdf) "pdf:" else "epub:") + "0:0.0", 0.0, reset = true)
         state = LibraryModel.apply(state, mutation); onMutation(mutation); reset = false
     }) { Text("Reset") } }, dismissButton = { TextButton(onClick = { reset = false }) { Text("Cancel") } })
-    if (localInfo) AlertDialog(onDismissRequest = { localInfo = false }, title = { Text("Saved on this device") }, text = {
+    if (localInfo) AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { localInfo = false }, title = { Text("Saved on this device") }, text = {
         Text("Upload this book to Library to use AI cards, extracted text and processing details. Your local original and reading changes are kept while the upload waits.")
     }, confirmButton = { TextButton(onClick = { onSync(); localInfo = false }) { Text("Sync now") } }, dismissButton = { TextButton(onClick = { localInfo = false }) { Text("Close") } })
-    note?.let { mutation -> AlertDialog(onDismissRequest = { note = null }, title = { Text("Note") }, text = {
+    note?.let { mutation -> AlertDialog(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { note = null }, title = { Text("Note") }, text = {
         OutlinedTextField(noteText, { noteText = it }, label = { Text("Note text") })
     }, confirmButton = { TextButton(enabled = noteText.isNotBlank() && noteText.length <= 20000, onClick = {
         mutation.put("text", noteText); state = LibraryModel.apply(state, mutation); onMutation(mutation); note = null
@@ -265,7 +272,7 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
             meaningLanguage = result?.first ?: ""
             meaning = result?.second ?: "No dictionary meaning available for this selection."
         }
-        ModalBottomSheet(onDismissRequest = { definition = null }) {
+        ModalBottomSheet(modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { definition = null }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(selection.text("text").take(150), style = MaterialTheme.typography.titleLarge)
                 Text(meaning)

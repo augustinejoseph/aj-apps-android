@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.catch
 @Composable
 fun AppTheme(content: @Composable (Appearance) -> Unit) {
     val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val activity = context as? ComponentActivity
     var attempt by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -44,7 +45,7 @@ fun AppTheme(content: @Composable (Appearance) -> Unit) {
         activity?.enableEdgeToEdge(statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT))
     }
     AJTheme(mode) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize().appActionHaptics(view)) {
             when {
                 error != null -> Column(Modifier.safeDrawingPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(error!!)

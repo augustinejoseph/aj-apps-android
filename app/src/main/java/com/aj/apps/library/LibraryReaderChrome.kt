@@ -1,5 +1,6 @@
 package com.aj.apps.library
 
+import com.aj.apps.shared.appActionHaptics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -17,6 +18,28 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+
+// Chrome overlays the same viewport in both modes; only controls react to system bar insets.
+@Composable
+internal fun LibraryReaderLayout(overlay: Boolean = true, showChrome: Boolean,
+                                 toolbar: @Composable () -> Unit, navigation: @Composable () -> Unit,
+                                 content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))) {
+        Column(Modifier.fillMaxSize().then(if (overlay) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)))) {
+            if (!overlay && showChrome) toolbar()
+            content()
+            if (!overlay && showChrome) navigation()
+        }
+        if (overlay && showChrome) {
+            Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth(), shadowElevation = 3.dp) {
+                Column(Modifier.statusBarsPadding()) { toolbar() }
+            }
+            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), shadowElevation = 3.dp) {
+                Column(Modifier.navigationBarsPadding()) { navigation() }
+            }
+        }
+    }
+}
 
 @Composable
 fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (String) -> Unit,
@@ -48,7 +71,7 @@ fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (
                             }
                         }
                     }
-                    DropdownMenu(destinations, onDismissRequest = { destinations = false }) {
+                    DropdownMenu(expanded = destinations, modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { destinations = false }) {
                         sections.forEach { name ->
                             DropdownMenuItem(text = { Text(name) }, onClick = { destinations = false; onTab(name) },
                                 trailingIcon = { if (tab == name) Icon(Icons.Outlined.Check, "Selected") })
@@ -59,7 +82,7 @@ fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (
                 IconButton(onClick = onSettings) { Icon(Icons.Outlined.TextFields, "Reading settings") }
                 Box {
                     IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "Book actions") }
-                    DropdownMenu(more, onDismissRequest = { more = false }) {
+                    DropdownMenu(expanded = more, modifier = Modifier.appActionHaptics(androidx.compose.ui.platform.LocalView.current), onDismissRequest = { more = false }) {
                         if (tab == "Read") {
                             DropdownMenuItem(text = { Text("Contents") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Toc, null) }, enabled = onBookmark != null,
                                 onClick = { more = false; onContents() })
