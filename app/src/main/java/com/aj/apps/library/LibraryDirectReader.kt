@@ -32,48 +32,61 @@ fun LibraryBookRoute(store: LibraryStore, account: NativeCredentials.Account, id
     var loaded by remember { mutableStateOf(false) }
     var book by remember { mutableStateOf<JSONObject?>(null) }
     var file by remember { mutableStateOf<File?>(null) }
-    var useExtracted by rememberSaveable { mutableStateOf(resume?.let(::JSONObject)?.text("version")?.let { it != "file" } == true) }
+    var useExtracted by rememberSaveable { mutableStateOf(false) }
     var directLocation by rememberSaveable { mutableStateOf<String?>(null) }
     var extractedTab by rememberSaveable { mutableStateOf<String?>(null) }
-    var downloading by remember { mutableStateOf(false) }
-    LaunchedEffect(revision) { withContext(Dispatchers.IO) {
-        val row = store.book(account.scope, id)
-        val position = store.state(account.scope, id).optJSONObject("progress")
-        val preserveExtractedPosition = position?.optJSONObject("file") == null && !position?.optJSONObject("original")?.text("location").isNullOrBlank()
-        val original = if (row?.text("format") == "mobi") store.converted(account.scope, store.remoteId(account.scope, id)) else store.original(account.scope, id)
-        withContext(Dispatchers.Main) { if (!loaded && resume == null && preserveExtractedPosition) useExtracted = true
-            book = row; file = original.takeIf { it.isFile }; loaded = true }
-    } }
+    var received by remember { mutableLongStateOf(0L) }
+    var total by remember { mutableLongStateOf(0L) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        failure = null
+        try {
+            withContext(Dispatchers.IO) {
+                val row = store.book(account.scope, id) ?: error("Book is unavailable")
+                val converted = row.text("format") == "mobi"
+                val remote = store.remoteId(account.scope, id)
+                val target = if (converted) store.converted(account.scope, remote) else store.original(account.scope, id)
+                withContext(Dispatchers.Main) { book = row }
+                if (!target.isFile && !row.optBoolean("_local")) {
+                    LibraryWorker.connectionLock.lock()
+                    try {
+                        check(store.account().scope == account.scope) { "Account changed" }
+                        if (!target.isFile) {
+                            val http = LibraryHttp(store.account())
+                            http.download(http.json("GET", "books/$remote/file" + if (converted) "?kind=converted" else "").getString("url"), target,
+                                if (converted) 104857600 else row.getLong("size"), if (converted) null else row.getLong("size"), if (converted) null else row.text("hash"),
+                                onProgress = { bytes, length -> received = bytes; total = length })
+                        }
+                    } finally { LibraryWorker.connectionLock.unlock() }
+                }
+                withContext(Dispatchers.Main) { file = target.takeIf { it.isFile }; loaded = true }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { failure = e.message ?: "Could not download book" }
+    }
     val row = book
     when {
-        !loaded -> LoadingState("Opening book…")
-        row == null -> LibraryBookScreen(store, account, id, revision, search, busy, onBack, onAction, onError, resume, onProgress)
-        !useExtracted && (file != null || row.optBoolean("_local")) -> LibraryDirectReader(store, account, id, row, file, revision, busy, onBack,
-            onExtracted = { destination -> useExtracted = true; extractedTab = destination }, onMutation = onProgress, onSync = { onAction { store.uploadLocal(id); store.retry() } }, initialLocation = directLocation)
-        else -> Column(Modifier.fillMaxSize()) {
-            TextButton(enabled = !downloading && !busy, onClick = {
-                if (file != null) useExtracted = false
-                else {
-                    downloading = true
-                    onAction {
-                        try {
-                            val remote = store.remoteId(account.scope, id)
-                            LibraryWorker.connectionLock.lock()
-                            try {
-                                check(store.account().scope == account.scope) { "Account changed" }
-                                val http = LibraryHttp(store.account())
-                                val converted = row.text("format") == "mobi"
-                                val target = if (converted) store.converted(account.scope, remote) else store.original(account.scope, id)
-                                http.download(http.json("GET", "books/$remote/file" + if (converted) "?kind=converted" else "").getString("url"), target,
-                                    if (converted) 104857600 else row.getLong("size"), if (converted) null else row.getLong("size"), if (converted) null else row.text("hash"))
-                                withContext(Dispatchers.Main) { file = target; useExtracted = false }
-                            } finally { LibraryWorker.connectionLock.unlock() }
-                        } finally { withContext(Dispatchers.Main) { downloading = false } }
-                    }
-                }
-            }) { Text(if (downloading) "Saving original…" else "Read original file") }
-            LibraryBookScreen(store, account, row.text("id"), revision, search, busy, onBack, onAction, onError, resume, onProgress, extractedTab, onOriginalFile = { location -> directLocation = location; useExtracted = false })
+        !loaded -> Column(Modifier.fillMaxSize()) {
+            LibraryReaderToolbar(row?.text("title") ?: "Opening book", "Read", "", {}, onBack,
+                onTab = {}, onSettings = {}, onContents = {}, onRefresh = {}, refreshing = false, busy = true,
+                onDownload = {}, onBookmark = null, onNote = null, onFinish = null, onReset = {}, savedOffline = true)
+            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(if (failure == null) "Downloading book" else "Download paused", style = MaterialTheme.typography.titleLarge)
+                Text(if (failure == null) "Saving a copy for offline reading." else failure!!)
+                if (failure == null) {
+                    if (total > 0) {
+                        LinearProgressIndicator(progress = { (received.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        Text("${(received * 100 / total).coerceIn(0, 100)}% · ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, received)} of ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, total)}", style = MaterialTheme.typography.bodySmall)
+                    } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else Button(onClick = { attempt++ }) { Text("Retry download") }
+            }
         }
+        row != null && !useExtracted -> LibraryDirectReader(store, account, id, row, file, revision, busy, onBack,
+            onExtracted = { destination -> useExtracted = true; extractedTab = destination }, onMutation = onProgress,
+            onSync = { onAction { store.uploadLocal(id); store.retry() } }, initialLocation = directLocation)
+        row != null -> LibraryBookScreen(store, account, row.text("id"), revision, search, busy, onBack, onAction, onError, resume, onProgress, extractedTab,
+            onOriginalFile = { location -> directLocation = location; useExtracted = false })
     }
 }
 
@@ -90,6 +103,9 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
     var state by remember { mutableStateOf(emptyReadingState()) }
     var page by rememberSaveable { mutableIntStateOf(-1) }
     var scroll by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var leaf by remember { mutableIntStateOf(0) }
+    var leafCount by remember { mutableIntStateOf(1) }
+    var turn by remember { mutableStateOf<((Int) -> Unit)?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     var contents by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -161,21 +177,17 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
     val saved = state.array("annotations").objects().filter { it.text("version") == "file" && !it.optBoolean("deleted") }
     Column(Modifier.fillMaxSize()) {
         if (!fullscreen) LibraryReaderToolbar(book.text("title"), "Read", search, { search = it }, onBack,
-            onTab = { destination -> if (destination in listOf("Notes", "Highlights")) annotationsOpen = true else if (destination != "Read") { if (local) localInfo = true else onExtracted(destination) } },
+            onTab = { destination -> if (destination == "Saved passages") annotationsOpen = true else if (destination != "Read") { if (local) localInfo = true else onExtracted(if (destination == "Extracted text") "Read" else if (destination == "AI cards") "Cards" else destination) } },
             onSettings = { settings = true }, onContents = { contents = true }, onRefresh = onSync, refreshing = loading, busy = busy,
             onDownload = onSync, onBookmark = if (titles.isEmpty()) null else ({ annotate("bookmark") }), onNote = if (titles.isEmpty()) null else ({ annotate("note") }),
             onFinish = if (titles.isEmpty()) null else ({ val mutation = LibraryModel.progress(state, "file", target() + ":$scroll", 1.0, finished = true); state = LibraryModel.apply(state, mutation); onMutation(mutation) }),
-            onReset = { reset = true }, savedOffline = true)
-        if (!fullscreen) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (!local) TextButton(onClick = { onExtracted("Read") }, modifier = Modifier.weight(1f)) { Text("Extracted text & AI cards") }
-            else TextButton(onClick = onSync, modifier = Modifier.weight(1f)) { Text(if (book.text("status") == "Local only") "Upload to Library" else "Saved on device · upload queued") }
-            TextButton(onClick = { annotationsOpen = true }) { Text("Saved passages") }
-        }
+            onReset = { reset = true }, savedOffline = true,
+            sections = listOf("Read", "Extracted text", "AI cards", "Saved passages", "Processing", "Details"))
         when {
             loading -> Box(Modifier.weight(1f)) { LoadingState("Opening original file…") }
             error != null -> Box(Modifier.weight(1f)) { EmptyState("Cannot open original", error!!) }
             file != null && titles.isNotEmpty() && pdf -> key(index) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { LibraryPdf(file, index, emptyList()) }
+                Box(Modifier.weight(1f).fillMaxWidth()) { LibraryPdf(file, index, emptyList(), onTap = { fullscreen = !fullscreen }, onPage = { delta -> savePosition(index + delta) }) }
             }
             epub != null && titles.isNotEmpty() -> {
                 val ink = "#%06X".format(MaterialTheme.colorScheme.onSurface.toArgb() and 0xffffff)
@@ -183,13 +195,18 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
                 LibraryEpubView(epub!!, index, font, size, line, paragraph, letter, ink, paper,
                     saved.filter { it.text("kind") == "highlight" && it.text("target") == target() }, scroll, search,
                     Modifier.weight(1f).fillMaxWidth(), onChapter = { savePosition(it) }, onPosition = { savePosition(index, it) },
-                    onSelection = { kind, range ->
+                    onTap = { fullscreen = !fullscreen }, onPagination = { at, count -> leaf = at; leafCount = count },
+                    onBoundary = { delta -> if (index + delta in titles.indices) savePosition(index + delta, if (delta < 0) 1.0 else 0.0) },
+                    onTurnReady = { turn = it }, onSelection = { kind, range ->
                         when (kind) { "define" -> definition = range; "note" -> annotate("note", range.text("text")); else -> if (range.toString().length <= 20000) annotate("highlight", range.toString()) }
                     })
             }
             else -> Spacer(Modifier.weight(1f))
         }
-        if (titles.isNotEmpty()) LibraryReadingNavigation(index, titles.size, busy, { savePosition(index - 1) }, { savePosition(index + 1) }, { contents = true }, { fullscreen = !fullscreen })
+        if (!fullscreen && titles.isNotEmpty()) LibraryReadingNavigation(index, titles.size, busy,
+            { if (pdf) savePosition(index - 1) else turn?.invoke(-1) }, { if (pdf) savePosition(index + 1) else turn?.invoke(1) }, { contents = true }, { fullscreen = true },
+            canPrevious = index > 0 || leaf > 0, canNext = index < titles.lastIndex || leaf < leafCount - 1,
+            pageLabel = if (!pdf && leafCount > 1) "${index + 1} / ${titles.size} · ${leaf + 1} / $leafCount" else null)
     }
     if (contents) ModalBottomSheet(onDismissRequest = { contents = false }) {
         Text("Contents", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
@@ -248,8 +265,16 @@ internal fun LibraryDirectReader(store: LibraryStore, account: NativeCredentials
             meaningLanguage = result?.first ?: ""
             meaning = result?.second ?: "No dictionary meaning available for this selection."
         }
-        AlertDialog(onDismissRequest = { definition = null }, title = { Text(selection.text("text").take(150)) }, text = { Column { Text(meaning); if (meaningLanguage == "Malayalam") Text("Malayalam definitions: Olam · ODbL", style = MaterialTheme.typography.labelSmall) } },
-            confirmButton = { TextButton(enabled = selection.toString().length <= 20000, onClick = { annotate("highlight", selection.toString()); definition = null }) { Text("Highlight") } },
-            dismissButton = { TextButton(onClick = { definition = null }) { Text("Close") } })
+        ModalBottomSheet(onDismissRequest = { definition = null }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(selection.text("text").take(150), style = MaterialTheme.typography.titleLarge)
+                Text(meaning)
+                if (meaningLanguage == "Malayalam") Text("Malayalam definitions: Olam · ODbL", style = MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { definition = null }, modifier = Modifier.weight(1f)) { Text("Close") }
+                    Button(enabled = selection.toString().length <= 20000, modifier = Modifier.weight(1f), onClick = { annotate("highlight", selection.toString()); definition = null }) { Text("Highlight") }
+                }
+            }
+        }
     }
 }

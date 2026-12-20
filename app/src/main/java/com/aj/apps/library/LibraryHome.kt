@@ -49,17 +49,20 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             if (tab == "Queue") {
-                item { TextButton(onClick = { onTab("Settings") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, null); Spacer(Modifier.width(8.dp)); Text("Settings") } }
+                item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${operations.size} pending", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    FilledTonalButton(onClick = onRetry, enabled = !syncing && !busy) { Text(if (syncing) "Syncing…" else "Sync now") }
+                } }
                 if (operations.isEmpty()) item { EmptyState("Nothing waiting to sync", "Your saved Library changes have been uploaded.") }
                 items(operations, key = { it.id }) { operation -> OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(when (operation.kind) { "mutation" -> "Reading changes"; "command" -> "Library update"; "import" -> "Book upload"; else -> "Book download" }, style = MaterialTheme.typography.titleMedium)
+                        Text(books.firstOrNull { it.text("id") == operation.book }?.text("title")?.takeIf { it.isNotBlank() } ?: if (operation.book.isBlank()) "Library" else "Book", style = MaterialTheme.typography.titleMedium)
+                        Text(when (operation.kind) { "mutation" -> JSONObject(operation.json).text("kind").replaceFirstChar { it.uppercase() }; "command" -> "Library update"; "import" -> "Book upload"; else -> "Book download" }, style = MaterialTheme.typography.titleMedium)
                         Text(operation.error.ifBlank { "Waiting to sync" }, color = if (operation.error.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                         if (operation.book.isNotBlank()) TextButton(onClick = { onOpen(operation.book) }) { Text("Open book") }
                         if (operation.kind != "mutation") TextButton(enabled = !busy && !syncing, onClick = { cancelOperation = operation.id }) { Text("Cancel queued action") }
                     }
                 } }
-                item { Button(onClick = onRetry, enabled = !syncing && !busy) { Text("Sync / retry") } }
             } else if (tab == "Settings") {
                 item { Text("Settings", style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif)) }
                 item { LibrarySettingsCard("Account") {
@@ -93,7 +96,7 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
                     }
                 }
                 item { LibrarySettingsCard("Books folder") {
-                    Text(if (folder.text("uri").isBlank()) "Choose a folder to discover books and upload them to your Library." else android.net.Uri.parse(folder.text("uri")).lastPathSegment.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    Text(if (folder.text("uri").isBlank()) "Optional import folder: new books are copied into the app and queued for upload to your Library." else android.net.Uri.parse(folder.text("uri")).lastPathSegment.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                     Text("EPUB and PDF open locally. MOBI needs online conversion. Scans run when you open Library and approximately hourly. Removing a source file keeps its Library copy.", style = MaterialTheme.typography.bodySmall)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onChooseFolder, enabled = !busy) { Text(if (folder.text("uri").isBlank()) "Choose folder" else "Change folder") }
@@ -113,6 +116,7 @@ fun LibraryHome(books: List<JSONObject>, status: String, syncing: Boolean, opera
                 } }
                 item { LibrarySettingsCard("Dictionary language") {
                     LibraryChoice(language, listOf("English", "Malayalam")) { language = it; preferences.edit().putString("language", it).apply() }
+                    Text("English and Malayalam dictionaries are included and work offline.", style = MaterialTheme.typography.bodySmall)
                 } }
                 item { LibrarySettingsCard("Reader") {
                     Text("Font, text size, line, paragraph and letter spacing are available inside each book.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

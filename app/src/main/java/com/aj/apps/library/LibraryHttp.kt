@@ -19,12 +19,15 @@ class LibraryHttp(private val account: NativeCredentials.Account) {
             file.inputStream().use { input -> c.outputStream.use { input.copyTo(it) } }; checkResponse(c)
         } finally { c.disconnect() }
     }
-    fun download(url: String, file: File, maximum: Long, expected: Long? = null, hash: String? = null) {
+    fun download(url: String, file: File, maximum: Long, expected: Long? = null, hash: String? = null, onProgress: (Long, Long) -> Unit = { _, _ -> }) {
         val c = connection(url, "GET")
         val part = File(file.path + ".part")
         try {
             checkResponse(c)
             require(file.parentFile!!.usableSpace > maximum + 4_194_304) { "Not enough storage for this download" }
+            val length = expected ?: c.contentLengthLong.takeIf { it > 0 } ?: 0L
+            onProgress(0, length)
+            var reportedAt = 0L
             var total = 0L
             val digest = MessageDigest.getInstance("SHA-256")
             part.outputStream().use { output -> c.inputStream.use { input ->
@@ -33,11 +36,14 @@ class LibraryHttp(private val account: NativeCredentials.Account) {
                     val count = input.read(bytes); if (count < 0) break
                     total += count; check(total <= maximum) { "Download exceeds supported size" }
                     output.write(bytes, 0, count); digest.update(bytes, 0, count)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - reportedAt >= 100) { onProgress(total, length); reportedAt = now }
                 }
                 output.fd.sync()
             } }
             check(expected == null || total == expected) { "Download was incomplete" }
             check(hash == null || digest.digest().joinToString("") { "%02x".format(it) } == hash) { "Book integrity check failed" }
+            onProgress(total, length)
             check(part.renameTo(file)) { "Could not save download" }
         } finally { c.disconnect(); part.delete() }
     }

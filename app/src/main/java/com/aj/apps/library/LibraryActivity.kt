@@ -79,6 +79,7 @@ class LibraryActivity : ComponentActivity() {
             var selected by rememberSaveable { mutableStateOf<String?>(null) }
             var resume by rememberSaveable { mutableStateOf<String?>(null) }
             var tab by rememberSaveable { mutableStateOf("Books") }
+            androidx.activity.compose.BackHandler(selected == null && tab == "Queue") { tab = "Settings" }
             var signOut by rememberSaveable { mutableStateOf(false) }
             var discard by rememberSaveable { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
@@ -93,9 +94,10 @@ class LibraryActivity : ComponentActivity() {
                     onDismiss = { apps = false }, accountEmail = account?.email, onSignOut = { apps = false; signOut = true }, accountModule = "Library")
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     if (selected == null || account == null) {
-                        AppHeader("Library", { apps = true }, account != null && !syncing, syncing, { account?.let { current -> action { LibraryFolder(store).scan(current.scope); store.enqueue(current.scope) } } },
+                        AppHeader(if (tab == "Queue") "Sync queue" else "Library", { apps = true }, account != null && !syncing, syncing, { account?.let { current -> action { LibraryFolder(store).scan(current.scope); store.enqueue(current.scope) } } },
                             onSearch = if (account != null) ({ searchOpen = true }) else null, searchExpanded = searchOpen, searchQuery = search,
-                            onQueryChange = { search = it }, onCloseSearch = { searchOpen = false; search = "" })
+                            onQueryChange = { search = it }, onCloseSearch = { searchOpen = false; search = "" },
+                            onBack = if (tab == "Queue") ({ tab = "Settings" }) else null)
                         HorizontalDivider()
                     }
                     error?.let { message -> Row(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -156,14 +158,21 @@ class LibraryActivity : ComponentActivity() {
     }
     private fun restore() {
         lifecycleScope.launch {
-            try { account = withContext(Dispatchers.IO) { store.credentials.account().also { store.refresh() } }; account?.let { current ->
-                server = current.server
-                withContext(Dispatchers.IO) { LibraryFolder(store).schedule(current.scope) }
-                store.enqueue(current.scope)
-                action(showBusy = false) { LibraryFolder(store).scan(current.scope) }
-            } }
-            catch (_: Exception) { error = "Could not open your Library account. Sign in again." }
+            try {
+                account = withContext(Dispatchers.IO) { store.credentials.account() }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Could not read your saved sign-in. Reopen Library to retry." }
             finally { restoring = false }
+            val current = account ?: return@launch
+            server = current.server
+            try { withContext(Dispatchers.IO) { store.refresh() } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Could not load saved books. Your sign-in is kept. Use Sync to retry."; return@launch }
+            try {
+                withContext(Dispatchers.IO) { LibraryFolder(store).schedule(current.scope); store.enqueue(current.scope) }
+                action(showBusy = false) { LibraryFolder(store).scan(current.scope) }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { store.status.value = "Background sync could not start. Use Sync to retry." }
         }
     }
     private fun action(showBusy: Boolean = true, block: suspend () -> Unit) {

@@ -105,11 +105,6 @@ class LibraryReaderUiTest {
         val preferences = InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("library-reader", android.content.Context.MODE_PRIVATE)
         val previousLanguage = preferences.getString("language", null)
         preferences.edit().putString("language", "Malayalam").commit()
-        listOf("en", "ml").forEach { code ->
-            val dictionary = JSONObject()
-            listOf("a", "saved", "passage", "for", "chapter", "2").forEach { dictionary.put(it, if (code == "ml") "പരിശീലനം" else "English meaning") }
-            java.io.File(store.directory(account.scope), "dictionary-$code.json").writeText(dictionary.toString())
-        }
         var progressSaves = 0
         var annotationActions = 0
         val chapters = JSONArray()
@@ -155,7 +150,7 @@ class LibraryReaderUiTest {
             androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("A saved passage for chapter 2."))
                 .perform(androidx.test.espresso.action.ViewActions.longClick())
             rule.waitUntil(5000) { rule.onAllNodesWithText("Selected text").fetchSemanticsNodes().isNotEmpty() }
-            rule.waitUntil(5000) { rule.onAllNodesWithText("പരിശീലനം").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5000) { rule.onAllNodesWithText("Malayalam definitions: Olam · ODbL").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Highlight").assertExists()
             rule.onNodeWithText("Close").performClick()
             org.junit.Assert.assertEquals(2, progressSaves)

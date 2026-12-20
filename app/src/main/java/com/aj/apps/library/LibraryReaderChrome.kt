@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (String) -> Unit,
                          onBack: () -> Unit, onTab: (String) -> Unit, onSettings: () -> Unit, onContents: () -> Unit,
                          onRefresh: () -> Unit, refreshing: Boolean, busy: Boolean, onDownload: () -> Unit,
-                         onBookmark: (() -> Unit)?, onNote: (() -> Unit)?, onFinish: (() -> Unit)?, onReset: () -> Unit, savedOffline: Boolean = false) {
+                         onBookmark: (() -> Unit)?, onNote: (() -> Unit)?, onFinish: (() -> Unit)?, onReset: () -> Unit, savedOffline: Boolean = false, sections: List<String> = listOf("Read", "Cards", "Notes", "Highlights", "Processing", "Details")) {
     var searchOpen by rememberSaveable { mutableStateOf(search.isNotBlank()) }
     var destinations by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -49,7 +49,7 @@ fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (
                         }
                     }
                     DropdownMenu(destinations, onDismissRequest = { destinations = false }) {
-                        listOf("Read", "Cards", "Notes", "Highlights", "Processing", "Details").forEach { name ->
+                        sections.forEach { name ->
                             DropdownMenuItem(text = { Text(name) }, onClick = { destinations = false; onTab(name) },
                                 trailingIcon = { if (tab == name) Icon(Icons.Outlined.Check, "Selected") })
                         }
@@ -87,17 +87,17 @@ fun LibraryReaderToolbar(title: String, tab: String, search: String, onSearch: (
 }
 
 @Composable
-fun LibraryReadingNavigation(page: Int, count: Int, busy: Boolean, onPrevious: () -> Unit, onNext: () -> Unit, onContents: () -> Unit, onFullscreen: () -> Unit = {}) {
+fun LibraryReadingNavigation(page: Int, count: Int, busy: Boolean, onPrevious: () -> Unit, onNext: () -> Unit, onContents: () -> Unit, onFullscreen: () -> Unit = {}, canPrevious: Boolean = page > 0, canNext: Boolean = page < count - 1, pageLabel: String? = null) {
     Surface(tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            IconButton(enabled = page > 0 && !busy, onClick = onPrevious) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Previous section") }
+            IconButton(enabled = canPrevious && !busy, onClick = onPrevious) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Previous section") }
             TextButton(onClick = onContents) {
                 Icon(Icons.AutoMirrored.Outlined.Toc, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("${page + 1} / $count", style = MaterialTheme.typography.labelLarge)
+                Text(pageLabel ?: "${page + 1} / $count", style = MaterialTheme.typography.labelLarge)
             }
             Row {
-                IconButton(enabled = page < count - 1 && !busy, onClick = onNext) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Next section") }
+                IconButton(enabled = canNext && !busy, onClick = onNext) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Next section") }
                 IconButton(onClick = onFullscreen) { Icon(Icons.Outlined.Fullscreen, "Read fullscreen") }
             }
         }

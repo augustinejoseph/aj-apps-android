@@ -10,6 +10,51 @@ import org.junit.Test
 import java.util.UUID
 
 class LibraryPersistenceTest {
+    @Test fun pendingProgressReplacesOlderValuesAndRetainsResetAndCompletion() {
+        val store = LibraryStore.get(InstrumentationRegistry.getInstrumentation().targetContext)
+        val owner = "coalescing-${UUID.randomUUID()}"
+        val book = UUID.randomUUID().toString()
+        try {
+            store.saveMutation(owner, book, progress(fraction = .8, location = "p8"))
+            store.saveMutation(owner, book, progress(fraction = .2, location = "p2"))
+            assertEquals(1, store.dao.operations(owner).size)
+            var queued = JSONObject(store.dao.operations(owner).single().json)
+            assertEquals("p2", queued.text("location"))
+            assertEquals(.8, queued.getDouble("furthest"), .0)
+            assertEquals(setOf("p8", "p2"), queued.array("completed").strings().toSet())
+            store.saveMutation(owner, book, progress(epoch = "2026-12-19T10:00:00.000Z", fraction = .0, location = "p1", reset = true))
+            store.saveMutation(owner, book, progress(epoch = "2026-12-19T10:00:00.000Z", fraction = .1, location = "p2"))
+            queued = JSONObject(store.dao.operations(owner).single().json)
+            assertTrue(queued.getBoolean("reset"))
+            assertEquals(.1, queued.getDouble("furthest"), .0)
+            store.saveMutation(owner, book, progress(version = "cards-v1"))
+            assertEquals(2, store.dao.operations(owner).size)
+        } finally { store.dao.discardOperations(owner); store.dao.discardRecords(owner) }
+    }
+    @Test fun editsReplaceOnlyTheSamePendingAnnotationAndKeepServerBaseRevision() {
+        val store = LibraryStore.get(InstrumentationRegistry.getInstrumentation().targetContext)
+        val owner = "annotation-queue-${UUID.randomUUID()}"
+        val book = UUID.randomUUID().toString()
+        fun edit(annotation: String, text: String, revision: Int) = JSONObject().put("id", UUID.randomUUID().toString())
+            .put("kind", "note").put("annotationId", annotation).put("target", "epub:0").put("version", "file")
+            .put("text", text).put("baseRevision", revision).put("deleted", false)
+        try {
+            store.saveMutation(owner, book, edit("note-a", "First", 0))
+            store.saveMutation(owner, book, edit("note-b", "Separate", 0))
+            store.saveMutation(owner, book, edit("note-a", "Revised", 1))
+            val queued = store.dao.operations(owner).map { JSONObject(it.json) }
+            assertEquals(2, queued.size)
+            assertEquals("Revised", queued.single { it.text("annotationId") == "note-a" }.text("text"))
+            assertEquals(0, queued.single { it.text("annotationId") == "note-a" }.getInt("baseRevision"))
+            assertEquals(setOf("Revised", "Separate"), store.state(owner, book).array("annotations").objects().map { it.text("text") }.toSet())
+        } finally { store.dao.discardOperations(owner); store.dao.discardRecords(owner) }
+    }
+    @Test fun bundledDictionariesWorkWithoutCredentialsOrNetwork() {
+        val store = LibraryStore.get(InstrumentationRegistry.getInstrumentation().targetContext)
+        val account = NativeCredentials.Account("https://offline.invalid", "fixture@example.com", "dictionary-${UUID.randomUUID()}", "unused")
+        assertFalse(LibraryDictionary.lookup(store, account, "English", "hello").isNullOrBlank())
+        assertFalse(LibraryDictionary.lookup(store, account, "Malayalam", "hello").isNullOrBlank())
+    }
     private fun progress(version: String = "original", epoch: String = "1970-01-01T00:00:00.000Z", fraction: Double = .5, location: String = "p2", reset: Boolean = false) =
         JSONObject().put("id", UUID.randomUUID().toString()).put("kind", "progress").put("version", version).put("epoch", epoch).put("reset", reset)
             .put("completed", org.json.JSONArray().put(location)).put("furthest", fraction).put("location", location).put("at", "2026-12-18T10:00:00.000Z").put("finished", false)

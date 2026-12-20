@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Search
@@ -26,7 +27,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AppHeader(title: String, onApps: () -> Unit, syncEnabled: Boolean, syncing: Boolean, onSync: () -> Unit,
     onSearch: (() -> Unit)? = null, searchExpanded: Boolean = false, searchQuery: String = "",
-    onQueryChange: (String) -> Unit = {}, onCloseSearch: () -> Unit = {}) {
+    onQueryChange: (String) -> Unit = {}, onCloseSearch: () -> Unit = {}, onBack: (() -> Unit)? = null) {
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
     val close = { focus.clearFocus(); onCloseSearch() }
@@ -40,6 +41,7 @@ fun AppHeader(title: String, onApps: () -> Unit, syncEnabled: Boolean, syncing: 
                 modifier = Modifier.fillMaxWidth().focusRequester(requester))
             LaunchedEffect(Unit) { requester.requestFocus() }
         } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             if (onSearch != null) IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, "Search") }
             IconButton(onClick = onSync, enabled = syncEnabled, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {

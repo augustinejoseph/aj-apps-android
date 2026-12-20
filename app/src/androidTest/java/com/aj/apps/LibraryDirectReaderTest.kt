@@ -29,6 +29,100 @@ class LibraryDirectReaderTest {
         rule.runOnIdle { view.evaluateJavascript(script) { result.offer(it) } }
         return result.poll(5, TimeUnit.SECONDS) ?: error("WebView did not answer")
     }
+    private fun readerPoint(fraction: Float) = androidx.test.espresso.action.CoordinatesProvider { view ->
+        val location = IntArray(2); view.getLocationOnScreen(location)
+        floatArrayOf(location[0] + view.width * fraction, location[1] + view.height / 2f)
+    }
+    private fun visibleRows(view: LibraryBookWebView): JSONObject {
+        val metrics = js(view, """(function(){var rows=new Set(),w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);while(w.nextNode()){var n=w.currentNode;if(/^(SCRIPT|STYLE)${'$'}/.test(n.parentElement.tagName))continue;var words=n.textContent.matchAll(/\S+/g);for(var word of words){var r=document.createRange();r.setStart(n,word.index);r.setEnd(n,word.index+word[0].length);for(var b of r.getClientRects()){if(b.left>=0&&b.right<=innerWidth+1&&b.top>=0&&b.bottom<=innerHeight)rows.add(Math.round(b.top))}}}return JSON.stringify({rows:rows.size,width:innerWidth,height:innerHeight,scroll:scrollX,extent:document.documentElement.scrollWidth,bodyHeight:parseFloat(getComputedStyle(document.body).height)})})()""")
+        return JSONObject(org.json.JSONTokener(metrics).nextValue() as String)
+    }
+    @Test fun paginatedTextFillsTheFirstAndFollowingScreens() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = LibraryStore.get(context)
+        val account = NativeCredentials.Account("https://library.example", "fixture@example.com", "visible-${UUID.randomUUID()}", "unused")
+        val id = store.stageImport(account.scope, "visible.epub") { fixtureEpub("hello reader visible words across every page. ".repeat(600)).inputStream() }
+        val book = store.book(account.scope, id)!!
+        try {
+            rule.setContent { AJTheme(Appearance.Light) {
+                LibraryDirectReader(store, account, id, book, store.original(account.scope, id), 0L, false, {}, {}, {})
+            } }
+            rule.waitUntil(10000) { rule.onAllNodesWithContentDescription("Next section").fetchSemanticsNodes().isNotEmpty() }
+            val view = web()
+            rule.waitUntil(10000) { js(view, "!!document.getElementById('aj-reader-style')") == "true" }
+            repeat(4) { page ->
+                val info = visibleRows(view)
+                if (page == 0) {
+                    InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { image ->
+                        java.io.File(context.cacheDir, "paging-regression.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; image.recycle()
+                    }
+                }
+                assertTrue("Page $page must contain multiple visible text lines: $info", info.getInt("rows") >= 8)
+                if (page < 3) {
+                    val before = js(view, "scrollX")
+                    rule.runOnIdle { view.turnPage(1) }
+                    rule.waitUntil(5000) { js(view, "scrollX") != before }
+                }
+            }
+            repeat(2) { toggle ->
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(LibraryBookWebView::class.java)).perform(androidx.test.espresso.action.ViewActions.click())
+                if (toggle == 0) rule.onNodeWithContentDescription("Book actions").assertDoesNotExist()
+                else rule.onNodeWithContentDescription("Book actions").assertExists()
+                rule.waitUntil(5000) { visibleRows(view).let { it.getInt("rows") >= 8 && kotlin.math.abs(it.getDouble("bodyHeight") - it.getDouble("height")) <= 1 } }
+            }
+        } finally { rule.runOnIdle { }; store.dao.discardOperations(account.scope); store.dao.discardRecords(account.scope); store.directory(account.scope).deleteRecursively() }
+    }
+    @Test fun longChaptersPageSidewaysUseAvailableWidthAndOpenSelectionTools() {
+        val store = LibraryStore.get(InstrumentationRegistry.getInstrumentation().targetContext)
+        val account = NativeCredentials.Account("https://library.example", "fixture@example.com", "pages-${UUID.randomUUID()}", "unused")
+        val content = "</p><div style='margin:0 160px;width:80px;max-width:80px'><p>" + "hello reader sideways pages ".repeat(1200) + "</p></div><p>"
+        val id = store.stageImport(account.scope, "long.epub") { fixtureEpub(content).inputStream() }
+        val book = store.book(account.scope, id)!!
+        var mutations = 0
+        var lastMutation: JSONObject? = null
+        try {
+            rule.setContent { AJTheme(Appearance.Light) {
+                LibraryDirectReader(store, account, id, book, store.original(account.scope, id), 0L, false, {}, {}, { mutations++; lastMutation = it })
+            } }
+            rule.waitUntil(10000) { rule.onAllNodesWithContentDescription("Next section").fetchSemanticsNodes().isNotEmpty() }
+            val view = web()
+            rule.waitUntil(10000) { js(view, "!!document.getElementById('aj-reader-style') && document.documentElement.scrollWidth>innerWidth*3") == "true" }
+            assertEquals("Viewport matches device width", view.width / view.resources.displayMetrics.density, js(view, "innerWidth").toFloat(), 2f)
+            assertEquals("true", js(view, "document.documentElement.scrollHeight<=innerHeight+1 && document.querySelector('div').getBoundingClientRect().width>=innerWidth-25"))
+            rule.onNodeWithText("Extracted text & AI cards").assertDoesNotExist()
+            rule.onNodeWithText("Saved passages").assertDoesNotExist()
+            rule.onNodeWithContentDescription("Book sections").performClick()
+            rule.onNodeWithText("Extracted text").assertExists()
+            rule.onNodeWithText("AI cards").assertExists()
+            rule.onNodeWithText("Saved passages").assertExists()
+            androidx.test.espresso.Espresso.pressBack()
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(LibraryBookWebView::class.java)).perform(androidx.test.espresso.action.GeneralSwipeAction(androidx.test.espresso.action.Swipe.FAST,
+                readerPoint(.75f), readerPoint(.25f), androidx.test.espresso.action.Press.FINGER))
+            rule.waitUntil(5000) { js(view, "scrollX>0 && scrollY===0") == "true" }
+            assertTrue(mutations > 0)
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(LibraryBookWebView::class.java)).perform(androidx.test.espresso.action.GeneralSwipeAction(androidx.test.espresso.action.Swipe.FAST,
+                readerPoint(.25f), readerPoint(.75f), androidx.test.espresso.action.Press.FINGER))
+            try { rule.waitUntil(5000) { js(view, "Math.abs(scrollX)<1") == "true" } }
+            catch (e: Throwable) { throw AssertionError("Back swipe: " + js(view, "JSON.stringify({x:scrollX,y:scrollY,width:innerWidth,extent:document.documentElement.scrollWidth})"), e) }
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(LibraryBookWebView::class.java)).perform(androidx.test.espresso.action.ViewActions.click())
+            rule.onNodeWithContentDescription("Book actions").assertDoesNotExist()
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(LibraryBookWebView::class.java)).perform(androidx.test.espresso.action.ViewActions.click())
+            rule.onNodeWithContentDescription("Book actions").assertExists()
+            rule.runOnIdle { view.restorePage(0.0) }
+            val rect = JSONObject(js(view, "(function(){var n=document.querySelector('#aj-reader-content div p').firstChild,r=document.createRange();r.setStart(n,0);r.setEnd(n,5);var b=r.getBoundingClientRect();scrollTo(Math.floor((scrollX+b.left)/innerWidth)*innerWidth,0);b=r.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2})})()").let { org.json.JSONTokener(it).nextValue() as String })
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(LibraryBookWebView::class.java)).perform(
+                androidx.test.espresso.action.GeneralClickAction(androidx.test.espresso.action.Tap.LONG, { target ->
+                    val location = IntArray(2); target.getLocationOnScreen(location)
+                    val scale = target.resources.displayMetrics.density
+                    floatArrayOf(location[0] + rect.getDouble("x").toFloat() * scale, location[1] + rect.getDouble("y").toFloat() * scale)
+                }, androidx.test.espresso.action.Press.FINGER))
+            try { rule.waitUntil(10000) { rule.onAllNodesWithText("Highlight", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+            catch (e: Throwable) { throw AssertionError("Selection: " + js(view, "JSON.stringify({text:getSelection().toString(),width:innerWidth,height:innerHeight,scale:devicePixelRatio,x:scrollX})") + " hit=" + rect, e) }
+            rule.onNodeWithText("Close").assertExists()
+            rule.onNodeWithText("Highlight").performClick()
+            rule.waitUntil(5000) { lastMutation?.text("kind") == "highlight" }
+        } finally { rule.runOnIdle { }; store.dao.discardOperations(account.scope); store.dao.discardRecords(account.scope); store.directory(account.scope).deleteRecursively() }
+    }
     @Test fun epubRendersOriginalWithLocalImagesAndBlocksPublisherScriptsAndExternalResources() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = LibraryStore.get(context)
@@ -40,7 +134,7 @@ class LibraryDirectReaderTest {
             rule.setContent { AJTheme(Appearance.Light) {
                 LibraryDirectReader(store, account, id, book, store.original(account.scope, id), 0L, false, {}, {}, { mutations++ })
             } }
-            rule.waitUntil(10000) { rule.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(10000) { rule.onAllNodesWithText("1 / 2", substring = true).fetchSemanticsNodes().isNotEmpty() }
             val view = web()
             rule.waitUntil(10000) { js(view, "document.body && document.body.innerText.includes('Original chapter text')") == "true" }
             assertEquals("true", js(view, "typeof window.publisherScriptRan==='undefined'"))
@@ -48,8 +142,9 @@ class LibraryDirectReaderTest {
             assertEquals("true", js(view, "document.getElementById('remote').naturalWidth===0 && document.getElementById('private').naturalWidth===0"))
             rule.waitUntil(5000) { js(view, "!!document.getElementById('aj-reader-style')") == "true" }
             assertEquals(0, mutations) // Simply opening a book must not save progress or annotations.
-            rule.onNodeWithContentDescription("Next section").performClick()
-            rule.onNodeWithText("2 / 2").assertExists()
+            rule.onNodeWithText("1 / 2", substring = true).performClick()
+            rule.onNodeWithText("2. Second chapter").performClick()
+            rule.onNodeWithText("2 / 2", substring = true).assertExists()
             val nextView = web()
             rule.waitUntil(10000) {
                 var loaded = false
@@ -63,13 +158,13 @@ class LibraryDirectReaderTest {
             rule.onNodeWithText("Paragraph spacing").assertExists()
             rule.onNodeWithText("Dictionary language").assertDoesNotExist()
             androidx.test.espresso.Espresso.pressBack()
-            rule.onNodeWithText("2 / 2").performClick()
+            rule.onNodeWithText("2 / 2", substring = true).performClick()
             rule.onNodeWithText("1. First chapter").performClick()
-            rule.onNodeWithText("1 / 2").assertExists()
+            rule.onNodeWithText("1 / 2", substring = true).assertExists()
             assertTrue(store.read(account.scope, "source:$id") == null)
         } finally { rule.runOnIdle { }; store.dao.discardOperations(account.scope); store.dao.discardRecords(account.scope); store.directory(account.scope).deleteRecursively() }
     }
-    @Test fun switchingFromLegacyProgressToOriginalKeepsExtractedPosition() {
+    @Test fun openingAlwaysUsesOriginalAndKeepsExtractedPosition() {
         val store = LibraryStore.get(InstrumentationRegistry.getInstrumentation().targetContext)
         val account = NativeCredentials.Account("https://library.example", "fixture@example.com", "route-${UUID.randomUUID()}", "unused")
         val localId = store.stageImport(account.scope, "book.epub") { fixtureEpub().inputStream() }
@@ -85,9 +180,8 @@ class LibraryDirectReaderTest {
                 LibraryBookRoute(store, account, id, 0L, "", false, {}, {}, {},
                     JSONObject().put("version", "original").put("location", "p1").toString(), { writes++ })
             } }
-            rule.waitUntil(10000) { rule.onAllNodesWithText("1 / 1").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText("Read original file").performClick()
-            rule.waitUntil(10000) { rule.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Read original file").assertDoesNotExist()
+            rule.waitUntil(10000) { rule.onAllNodesWithText("1 / 2", substring = true).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(0, writes)
             assertEquals("p1", store.state(account.scope, id).getJSONObject("progress").getJSONObject("original").text("location"))
             assertNull(store.state(account.scope, id).getJSONObject("progress").optJSONObject("file"))
@@ -107,6 +201,14 @@ class LibraryDirectReaderTest {
             } }
             rule.waitUntil(10000) { rule.onAllNodesWithContentDescription("Original PDF page 1").fetchSemanticsNodes().isNotEmpty() }
             assertNull(saved)
+            rule.onNodeWithContentDescription("Original PDF page 1").performTouchInput { swipeLeft(startX = width * .75f, endX = width * .25f) }
+            rule.waitUntil(10000) { rule.onAllNodesWithContentDescription("Original PDF page 2").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithContentDescription("Original PDF page 2").performTouchInput { swipeRight(startX = width * .25f, endX = width * .75f) }
+            rule.waitUntil(10000) { rule.onAllNodesWithContentDescription("Original PDF page 1").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithContentDescription("Original PDF page 1").performTouchInput { click() }
+            rule.onNodeWithContentDescription("Book actions").assertDoesNotExist()
+            rule.onNodeWithContentDescription("Original PDF page 1").performTouchInput { click() }
+            rule.onNodeWithContentDescription("Book actions").assertExists()
             rule.onNodeWithContentDescription("Next section").performClick()
             rule.waitUntil(10000) { rule.onAllNodesWithContentDescription("Original PDF page 2").fetchSemanticsNodes().isNotEmpty() }
             assertEquals("file", saved!!.text("version")); assertEquals("pdf:1:0.0", saved!!.text("location"))

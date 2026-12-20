@@ -11,6 +11,9 @@ import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.TextView
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -136,7 +139,7 @@ fun LibraryParagraph(paragraph: JSONObject, fontSize: Float, spacing: Float, ann
 }
 
 @Composable
-fun LibraryPdf(file: File, page: Int, targets: List<JSONObject>, onZoom: (Boolean) -> Unit = {}) {
+fun LibraryPdf(file: File, page: Int, targets: List<JSONObject>, onZoom: (Boolean) -> Unit = {}, onTap: (() -> Unit)? = null, onPage: ((Int) -> Unit)? = null) {
     val zoomChanged by rememberUpdatedState(onZoom)
     var zoom by remember(file.path, page) { mutableFloatStateOf(1f) }
     LaunchedEffect(zoom) { zoomChanged(zoom > 1f) }
@@ -165,6 +168,17 @@ fun LibraryPdf(file: File, page: Int, targets: List<JSONObject>, onZoom: (Boolea
                 }
             }
         } catch (e: Exception) { error = e.message ?: "Could not open PDF. The original is retained." }
+    }
+    if (onPage != null) {
+        var distance by remember(page) { mutableFloatStateOf(0f) }
+        Box(Modifier.fillMaxSize().pointerInput(page) {
+            detectHorizontalDragGestures(onDragStart = { distance = 0f }, onHorizontalDrag = { change, amount -> change.consume(); distance += amount },
+                onDragEnd = { if (kotlin.math.abs(distance) > 48.dp.toPx()) onPage(if (distance < 0) 1 else -1) })
+        }.pointerInput(onTap) { detectTapGestures(onTap = { onTap?.invoke() }) }, contentAlignment = Alignment.Center) {
+            bitmap?.let { Image(it.asImageBitmap(), "Original PDF page ${page + 1}", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
+                ?: if (error == null) LoadingState("Rendering page ${page + 1}…") else Text(error!!)
+        }
+        return
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         IconButton(enabled = zoom > 1f, onClick = { zoom = (zoom - .25f).coerceAtLeast(1f) }) { Icon(Icons.Outlined.ZoomOut, "Zoom out") }

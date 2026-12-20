@@ -89,3 +89,21 @@ PDF and EPUB files are validated and copied into account-specific app storage be
 Direct-reader positions/highlights/notes use the separate file state version and follow the server book ID after upload. Existing extracted positions/annotations are kept; a saved extracted position resumes in that reader until Read original file is chosen. EPUB location uses spine chapter plus scroll fraction. PDF uses page number. Original-file saved passages and extracted passages are separate; the web library labels file annotations and directs readers back to Android rather than treating them as AI cards. Web compatibility changes require normal web deployment.
 
 For isolated testing, build with -PisolatedLibraryTests. It produces com.aj.apps.librarytest and its instrumentation APK, with separate application data and keystore access from com.aj.apps.dev. Do not run LibraryDeviceTest against a real signed-in account when zero account-side effects are required: it opens LibraryActivity, whose normal sync/processing can run.
+
+### Original reader and offline dictionaries
+
+Opening a book now uses its original EPUB/PDF automatically. Missing originals download on opening, with byte/percentage progress and retry; an existing private copy opens offline. The separate “Read original file” button is removed. Extracted text and AI cards remain an explicit destination. Legacy extracted positions stay separate from original-file positions. MOBI still needs online conversion to EPUB.
+
+English and Malayalam dictionaries are bundled with their licenses as APK-compressed assets, so first-use lookup works without a connection. The dictionary language remains in Library Settings. The selected Books folder is an optional import inbox, not the app's download directory: discovery makes private copies and queues uploads, while deleting a source does not delete the Library copy. Downloaded originals and reading data remain in app-private, account-scoped storage.
+
+Pending progress for a book/version is replaced by the newest position while preserving the completion set, furthest point and reset epoch. Edits to the same annotation retain the original server base revision; distinct annotations/versions/accounts remain independent. An action already being sent is retained until acknowledged, and its newer replacement follows it. Repeated metadata PATCH actions merge fields; repeated queued downloads collapse. The sync queue identifies books/actions and its Back control is in the app header.
+
+### Paged reading and startup recovery
+
+The original reader keeps Extracted text, AI cards and Saved passages in the Read dropdown. Swipe left/right or use the bottom arrows to turn EPUB pages; chapter boundaries continue into the next/previous chapter. The contents menu selects chapters. A tap toggles fullscreen, including the bottom controls; tap again or press Back to restore the controls. Reading position is retained as a fraction within the chapter when typography or viewport height changes.
+
+EPUBs use a phone-width viewport and horizontal CSS columns, with small edge insets and publisher container side margins/width constraints removed. Long-press text and release to open the offline dictionary/highlight sheet. The popup waits until release so it does not interrupt selection. PDF originals fit the available screen, with sideways page swipes and tap-to-fullscreen; their fixed page layout is preserved. PDF rendering remains image-based and does not add text extraction/OCR or native PDF selection.
+
+Startup restores credentials separately from cached-book loading and background setup. A cache/scheduler failure keeps the saved sign-in and reports the failed operation; cancellation does not become a sign-in error. An actual credential-read failure still asks the user to reopen Library to retry.
+
+EPUB pagination sizes its dedicated content container from measured WebView CSS-pixel dimensions, rather than `vh`/`vw`. Resizing/fullscreen recalculates that area before restoring the fractional reading position. This prevents the one-line/blank-pages regression without changing original files, annotations or stored positions.

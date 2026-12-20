@@ -528,11 +528,11 @@ fun LibraryBookScreen(store: LibraryStore, account: NativeCredentials.Account, i
                 val meaning = meanings[activeLanguage]
                 if (meaning != null) Text(meaning)
                 else if (looking) LoadingState("Looking up meaning…")
-                else Text(if (lookupFailed) "Connect once to download the dictionary. You can still highlight this selection." else "No dictionary meaning available for this selection. You can still highlight it.")
+                else Text(if (lookupFailed) "Dictionary could not be opened. You can still highlight this selection." else "No dictionary meaning available for this selection. You can still highlight it.")
                 if (meaning != null && activeLanguage == "Malayalam") Text("Malayalam definitions: Olam · ODbL", style = MaterialTheme.typography.labelSmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(enabled = !busy && raw.length <= 20000, onClick = { annotate("highlight", selection.text("target"), "original", JSONObject().put("start", selection.getInt("start")).put("end", selection.getInt("end")).put("text", text).toString()); selectedPassage = null }) { Text("Highlight") }
-                    TextButton(onClick = { selectedPassage = null }) { Text("Close") }
+                    Button(modifier = Modifier.weight(1f), enabled = !busy && raw.length <= 20000, onClick = { annotate("highlight", selection.text("target"), "original", JSONObject().put("start", selection.getInt("start")).put("end", selection.getInt("end")).put("text", text).toString()); selectedPassage = null }) { Text("Highlight") }
+                    OutlinedButton(modifier = Modifier.weight(1f), onClick = { selectedPassage = null }) { Text("Close") }
                 }
             }
         }

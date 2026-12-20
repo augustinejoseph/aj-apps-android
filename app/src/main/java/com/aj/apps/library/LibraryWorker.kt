@@ -34,9 +34,14 @@ class LibraryWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                 if (operation.error.isNotBlank()) continue
                 if (operation.kind == "import" && LibraryFolder(store).config(owner).optBoolean("wifiOnly", true) &&
                     (applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered) continue
-                current(); ensureActive()
-                val body = JSONObject(operation.json)
+                var claimed = false
+                store.database.runInTransaction {
+                    if (store.dao.operations(owner).any { it.id == operation.id }) { store.sending.add(operation.id); claimed = true }
+                }
+                if (!claimed) continue
                 try {
+                    current(); ensureActive()
+                    val body = JSONObject(operation.json)
                     store.status.value = when (operation.kind) { "import" -> "Uploading book"; "download" -> "Saving book offline"; else -> "Syncing saved changes" }
                     when (operation.kind) {
                         "mutation" -> {
@@ -106,7 +111,7 @@ class LibraryWorker(context: Context, parameters: WorkerParameters) : CoroutineW
                     store.dao.error(owner, operation.id, e.message ?: "Action needs attention")
                 } catch (e: IllegalStateException) {
                     store.dao.error(owner, operation.id, e.message ?: "Action needs attention")
-                }
+                } finally { store.sending.remove(operation.id) }
             }
             current()
             val remoteBooks = JSONArray(http.call("GET", "books"))

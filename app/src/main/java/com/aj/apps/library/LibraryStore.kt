@@ -15,6 +15,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class LibraryStore private constructor(internal val context: Context) {
+    internal val sending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     val database = Room.databaseBuilder(context, LibraryDatabase::class.java, "library.db").build()
     val dao = database.library()
     val credentials = NativeCredentials(context, "library")
@@ -116,6 +117,17 @@ class LibraryStore private constructor(internal val context: Context) {
                     write(owner, "book:$book", current)
                 }
             }
+            dao.operations(owner).filter { it.book == book && it.kind == kind && it.id !in sending }.asReversed().forEach { old ->
+                val previous = JSONObject(old.json)
+                if (kind == "download" || kind == "command" && value.text("method") == "PATCH" && previous.text("method") == "PATCH" && previous.text("path") == value.text("path")) {
+                    if (kind == "command") {
+                        val fields = previous.getJSONObject("body")
+                        val latest = value.getJSONObject("body")
+                        fields.keys().forEach { field -> if (!latest.has(field)) latest.put(field, fields.get(field)) }
+                    }
+                    dao.acknowledge(owner, old.id)
+                }
+            }
             dao.queue(LibraryDatabase.Operation().apply {
                 this.owner = owner; id = UUID.randomUUID().toString(); this.book = book; this.kind = kind; json = value.toString(); created = System.currentTimeMillis()
             })
@@ -135,9 +147,23 @@ class LibraryStore private constructor(internal val context: Context) {
             require(mutation.text("target").length in 1..200) { "Invalid passage" }
         }
         database.runInTransaction {
-            write(owner, "state:$book", LibraryModel.apply(state(owner, book), mutation))
+            val next = LibraryModel.apply(state(owner, book), mutation)
+            val queued = JSONObject(mutation.toString())
+            val previous = dao.operations(owner).filter { operation ->
+                if (operation.book != book || operation.kind != "mutation" || operation.id in sending) false
+                else JSONObject(operation.json).let { old -> old.text("kind") == mutation.text("kind") && old.text("version") == mutation.text("version") &&
+                    (mutation.text("kind") == "progress" || old.text("annotationId") == mutation.text("annotationId")) }
+            }
+            if (mutation.text("kind") == "progress") {
+                val position = next.getJSONObject("progress").getJSONObject(mutation.text("version"))
+                listOf("epoch", "completed", "furthest", "location", "finished").forEach { queued.put(it, position.get(it)) }
+                queued.put("at", position.getString("locationAt"))
+                queued.put("reset", mutation.optBoolean("reset") || previous.any { JSONObject(it.json).let { old -> old.optBoolean("reset") && old.text("epoch") == position.text("epoch") } })
+            } else if (previous.isNotEmpty()) queued.put("baseRevision", JSONObject(previous.first().json).optInt("baseRevision"))
+            previous.forEach { dao.acknowledge(owner, it.id) }
+            write(owner, "state:$book", next)
             dao.queue(LibraryDatabase.Operation().apply {
-                this.owner = owner; this.id = mutation.getString("id"); this.book = book; kind = "mutation"; json = mutation.toString(); created = System.currentTimeMillis()
+                this.owner = owner; this.id = mutation.getString("id"); this.book = book; kind = "mutation"; json = queued.toString(); created = System.currentTimeMillis()
             })
         }
     }
